@@ -1,0 +1,15 @@
+# Python
+Backend/venv/
+__pycache__/
+*.pyc
+
+# Personal data and large files: textbooks, databases, embeddings, uploads
+Backend/data/
+
+# Node
+node_modules/
+dist/
+
+# Misc
+.env
+.DS_Store

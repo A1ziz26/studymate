@@ -1,0 +1,8 @@
+starting python server: uvicorn app.main:app
+starting java script server: npm run dev
+going in to python venv: 
+1. py -3.12 -m venv venv
+2. venv\Scripts\activate
+
+starting cloudflare quick tunnel:
+cloudflared tunnel --url http://localhost:5173

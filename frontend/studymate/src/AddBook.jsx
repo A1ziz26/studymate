@@ -1,0 +1,48 @@
+import { useState } from "react";
+import { uploadBook } from "./api";
+
+export default function AddBook({ onAdded }) {
+  const [file, setFile] = useState(null);
+  const [title, setTitle] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!file) return setError("Choose a PDF first");
+    setBusy(true);
+    setError("");
+    try {
+      const book = await uploadBook(file, title.trim() || file.name, Number(offset) || 0);
+      setFile(null);
+      setTitle("");
+      e.target.reset();
+      onAdded(book.book_id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Add a textbook</h2>
+      <label>PDF file</label>
+      <input type="file" accept="application/pdf"
+             onChange={(e) => setFile(e.target.files[0] || null)} />
+      <label>Title</label>
+      <input value={title} onChange={(e) => setTitle(e.target.value)}
+             placeholder="Bailey & Love 28th Edition" />
+      <label>Page offset</label>
+      <input type="number" value={offset} onChange={(e) => setOffset(e.target.value)} />
+      <p className="hint">
+        PDF page number minus the page number printed in the book. For your Bailey &amp;
+        Love PDF it is 21. Use 0 if they match.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <button disabled={busy}>{busy ? "Uploading..." : "Add textbook"}</button>
+    </form>
+  );
+}

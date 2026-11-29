@@ -1,0 +1,192 @@
+import shutil
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from .db import get_conn, init_db
+from .ingest import get_book, register_book
+from .llm import generate_study_notes
+from .retrieval import retrieve
+from .ocr import image_to_text
+import json
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from .figures import FIG_DIR, page_figures, page_image
+from .study import router as study_router, create_session
+
+from typing import Literal
+from .backgrounds import router as bg_router, BG_DIR
+from .questions import router as questions_router, Q_DIR
+from .exams import router as exams_router
+from .questions_beta import router as beta_router
+from .drafts_beta import router as drafts_router, start_worker
+
+PDF_DIR = Path(__file__).resolve().parent.parent / "data" / "pdfs"
+
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    start_worker()
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
+    yield
+
+
+app = FastAPI(title="Studymate", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.mount("/figures", StaticFiles(directory=FIG_DIR), name="figures")
+app.mount("/bg", StaticFiles(directory=BG_DIR), name="bg")
+app.include_router(bg_router)
+app.include_router(study_router)
+app.mount("/qimg", StaticFiles(directory=Q_DIR), name="qimg")
+app.include_router(questions_router)
+app.include_router(exams_router)
+app.include_router(beta_router)
+app.include_router(drafts_router)
+
+
+class PageRange(BaseModel):
+    from_page: int = Field(ge=1)
+    to_page: int = Field(ge=1)
+
+
+class GenerateRequest(BaseModel):
+    book_id: int
+    explanation: str = Field(min_length=10)
+    ranges: list[PageRange] = Field(min_length=1, max_length=10)
+    mode: Literal["focus", "relax"] = "focus"
+
+@app.post("/ocr")
+def ocr(file: UploadFile = File(...)):
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(400, "Please upload an image file")
+    try:
+        text = image_to_text(file.file.read())
+    except Exception:
+        raise HTTPException(400, "Could not read that image")
+    if not text:
+        raise HTTPException(422, "No text was found in the image")
+    return {"text": text}
+
+@app.get("/books")
+def list_books():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, title, page_count, page_offset FROM books").fetchall()
+    return [dict(r) for r in rows]
+
+def save_document(book, explanation, notes, ranges):
+    payload = {"notes": notes, "ranges": ranges,
+               "explanation": explanation, "bookTitle": book["title"]}
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO documents (book_id, title, payload) VALUES (?, ?, ?)",
+            (book["id"], explanation[:80], json.dumps(payload)))
+    return cur.lastrowid, payload
+
+
+@app.get("/documents")
+def list_documents():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT d.id, d.title, d.created_at, b.title AS book_title "
+            "FROM documents d JOIN books b ON b.id = d.book_id "
+            "ORDER BY d.id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/documents/{doc_id}")
+def get_document(doc_id: int):
+    with get_conn() as conn:
+        row = conn.execute("SELECT payload FROM documents WHERE id = ?",
+                           (doc_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Document not found")
+    return {"id": doc_id, **json.loads(row["payload"])}
+
+
+@app.delete("/documents/{doc_id}")
+def delete_document(doc_id: int):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+    return {"deleted": doc_id}
+
+
+@app.post("/books")
+def upload_book(file: UploadFile = File(...), title: str = Form(...),
+                page_offset: int = Form(0)):
+    if not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(400, "Please upload a PDF file")
+    dest = PDF_DIR / Path(file.filename).name
+    with open(dest, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    book_id = register_book(dest, title, page_offset)
+    return {"book_id": book_id, "title": title}
+
+@app.get("/pages/{book_id}/{printed_page}")
+def page_preview(book_id: int, printed_page: int):
+    try:
+        book = get_book(book_id)
+    except ValueError:
+        raise HTTPException(404, "Book not found")
+    pdf_page = printed_page + book["page_offset"]
+    if not 1 <= pdf_page <= book["page_count"]:
+        raise HTTPException(404, "Page not found")
+    return FileResponse(page_image(book, pdf_page), media_type="image/png")
+
+
+def attach_figures(book, results):
+    """Add the figures and page-preview links for every returned section."""
+    for r in results:
+        for s in r["sections"]:
+            s["figures"], s["pages"] = [], []
+            for printed in range(s["from_page"], s["to_page"] + 1):
+                s["figures"] += page_figures(book, printed + book["page_offset"])
+                s["pages"].append({"page": printed,
+                                   "url": f"/pages/{book['id']}/{printed}"})
+
+
+@app.post("/generate")
+def generate(req: GenerateRequest):
+    try:
+        book = get_book(req.book_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+    results = []
+    for r in req.ranges:
+        if r.from_page > r.to_page:
+            raise HTTPException(400, f"Range {r.from_page}-{r.to_page} is backwards")
+        try:
+            results.append(retrieve(book, r.from_page, r.to_page, req.explanation))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    found = [r for r in results if r["status"] == "Found"]
+    if found:
+        notes = generate_study_notes(req.explanation, found)
+    else:
+        notes = ("No relevant passages were found in the selected pages. "
+                 "Check the page ranges or rephrase the explanation.")
+    
+    attach_figures(book, results)
+    ranges = [
+        {"from_page": r["range"][0], "to_page": r["range"][1],
+         "status": r["status"], "score": r["top_score"],
+         "sections": r["sections"]}
+        for r in results
+    ]
+    doc_id, payload = save_document(book, req.explanation, notes, ranges)
+    if found:
+        create_session(doc_id, notes, req.mode)
+    return {"id": doc_id, **payload}
+

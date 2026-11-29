@@ -1,0 +1,236 @@
+import random
+import time
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from .db import get_conn
+from .exam_schedule import SPECS, exam_type, start_window
+from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
+                          pick_monthly, update_level)
+import json
+
+MIN_BANK_FOR_SUNDAY = 10
+GRACE_SEC = 5
+router = APIRouter()
+
+
+# ---------- helpers ----------
+def get_p(conn):
+    row = conn.execute("SELECT value FROM settings WHERE key = 'p'").fetchone()
+    return float(row["value"]) if row else P_MAX
+
+
+def set_p(conn, p):
+    conn.execute("INSERT INTO settings (key, value) VALUES ('p', ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(p),))
+
+
+def _summary(row):
+    d = dict(row)
+    d["ends_at"] = d["started_at"] + d["duration_sec"] if d["started_at"] else None
+    return d
+
+
+def _qrows(conn, exam_id):
+    return conn.execute(
+        "SELECT eq.position, eq.chosen, eq.age_days, eq.is_correct, "
+        "q.id AS qid, q.image_name, q.figure_name, q.text, q.options, q.correct "
+        "FROM exam_questions eq JOIN questions q ON q.id = eq.question_id "
+        "WHERE eq.exam_id = ? ORDER BY eq.position", (exam_id,)).fetchall()
+
+
+def _finalize(conn, exam, finished_ts):
+    rows = _qrows(conn, exam["id"])
+    answers, score = [], 0
+    for r in rows:
+        ok = r["chosen"] == r["correct"]          # unanswered counts as wrong
+        score += ok
+        conn.execute("UPDATE exam_questions SET is_correct = ? "
+                     "WHERE exam_id = ? AND position = ?",
+                     (int(ok), exam["id"], r["position"]))
+        answers.append((ok, r["age_days"]))
+    p_before = get_p(conn)
+    p_after = p_before
+    if exam["type"] == "daily" and rows:          # only daily exams change your level
+        p_after = update_level(p_before, answers)
+        set_p(conn, p_after)
+    conn.execute(
+        "UPDATE exams SET status = 'submitted', finished_at = ?, score = ?, "
+        "total = ?, p_before = ?, p_after = ? WHERE id = ?",
+        (finished_ts, score, len(rows), p_before, p_after, exam["id"]))
+
+
+def _refresh(conn, exam_id, ts):
+    """Apply time-based changes: auto-submit when time is up, mark missed."""
+    row = conn.execute("SELECT * FROM exams WHERE id = ?", (exam_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Exam not found")
+    if row["status"] == "in_progress":
+        end = row["started_at"] + row["duration_sec"]
+        if ts > end:
+            _finalize(conn, row, end)
+    elif row["status"] == "ready" and ts > row["last_start"]:
+        conn.execute("UPDATE exams SET status = 'missed' WHERE id = ?", (exam_id,))
+    return conn.execute("SELECT * FROM exams WHERE id = ?", (exam_id,)).fetchone()
+
+
+# ---------- logic (take `now` so tests can fake the clock) ----------
+def today_exam(now: Optional[datetime] = None):
+    now = now or datetime.now()
+    d, ts = now.date(), now.timestamp()
+    with get_conn() as conn:
+        row = conn.execute("SELECT id FROM exams WHERE exam_date = ?",
+                           (d.isoformat(),)).fetchone()
+        if row:
+            return _summary(_refresh(conn, row["id"], ts))
+
+        bank = conn.execute("SELECT id, difficulty, created_at FROM questions").fetchall()
+        if not bank:
+            return {"status": "empty"}
+
+        typ = exam_type(d)
+        if typ != "daily" and len(bank) < MIN_BANK_FOR_SUNDAY:
+            typ = "daily"
+        opens, last = start_window(d, typ)
+        spec = SPECS[typ]
+        n = min(spec["count"], len(bank))
+        duration = max(300, round(spec["minutes"] * 60 * n / spec["count"]))
+
+        if ts < opens.timestamp():
+            return {"status": "not_open", "type": typ, "count": n,
+                    "duration_sec": duration, "opens_at": opens.timestamp(),
+                    "last_start": last.timestamp()}
+
+        if ts > last.timestamp():                      # window already closed
+            cur = conn.execute(
+                "INSERT INTO exams (exam_date, type, status, count, duration_sec, "
+                "opens_at, last_start) VALUES (?, 'missed_placeholder', 'missed', 0, ?, ?, ?)",
+                (d.isoformat(), duration, opens.timestamp(), last.timestamp()))
+            conn.execute("UPDATE exams SET type = ? WHERE id = ?", (typ, cur.lastrowid))
+            return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
+                                         (cur.lastrowid,)).fetchone())
+
+        qs = [{"id": r["id"], "difficulty": r["difficulty"],
+               "age": age_days(r["created_at"], d)} for r in bank]
+        if typ == "daily":
+            picked = pick_daily(qs, get_p(conn), random, n)
+        elif typ == "biweekly":
+            picked = pick_biweekly(qs, random, n)
+        else:
+            picked = pick_monthly(qs, random, n)
+
+        cur = conn.execute(
+            "INSERT INTO exams (exam_date, type, status, count, duration_sec, "
+            "opens_at, last_start) VALUES (?, ?, 'ready', ?, ?, ?, ?)",
+            (d.isoformat(), typ, len(picked), duration,
+             opens.timestamp(), last.timestamp()))
+        conn.executemany(
+            "INSERT INTO exam_questions (exam_id, position, question_id, age_days) "
+            "VALUES (?, ?, ?, ?)",
+            [(cur.lastrowid, i + 1, q["id"], q["age"]) for i, q in enumerate(picked)])
+        return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
+                                     (cur.lastrowid,)).fetchone())
+
+
+def start_exam(exam_id, now=None):
+    now = now or datetime.now()
+    ts = now.timestamp()
+    with get_conn() as conn:
+        e = _refresh(conn, exam_id, ts)
+        if e["status"] == "missed":
+            raise HTTPException(400, "The start window for this exam has closed")
+        if e["status"] != "ready":
+            raise HTTPException(400, "This exam was already started")
+        if ts < e["opens_at"]:
+            raise HTTPException(400, "This exam has not opened yet")
+        conn.execute("UPDATE exams SET status = 'in_progress', started_at = ? WHERE id = ?",
+                     (ts, exam_id))
+    return detail(exam_id, now)
+
+
+def detail(exam_id, now=None):
+    now = now or datetime.now()
+    with get_conn() as conn:
+        e = _refresh(conn, exam_id, now.timestamp())
+        out = _summary(e)
+        out["questions"] = []
+        if e["status"] in ("in_progress", "submitted"):
+            done = e["status"] == "submitted"
+            for r in _qrows(conn, exam_id):
+                item = {"position": r["position"], "chosen": r["chosen"],
+                        "image_url": f"/qimg/{r['image_name']}" if r["image_name"] else None,
+                        "options": json.loads(r["options"]) if r["options"] else None,
+                        "figure_url": f"/qimg/{r['figure_name']}" if r["figure_name"] else None,
+                        "text": r["text"] if not r["image_name"] else ""}
+                if done:                                   # never reveal answers mid-exam
+                    item["correct"] = r["correct"]
+                    item["is_correct"] = bool(r["is_correct"])
+                out["questions"].append(item)
+    return out
+
+
+def answer(exam_id, position, choice, now=None):
+    now = now or datetime.now()
+    if choice is not None and choice not in ("A", "B", "C", "D", "E"):
+        raise HTTPException(400, "Choice must be A to E")
+    with get_conn() as conn:
+        e = _refresh(conn, exam_id, now.timestamp())
+        if e["status"] != "in_progress":
+            raise HTTPException(400, "The exam is not running")
+        cur = conn.execute("UPDATE exam_questions SET chosen = ? "
+                           "WHERE exam_id = ? AND position = ?",
+                           (choice, exam_id, position))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "No such question in this exam")
+    return {"ok": True}
+
+
+def submit(exam_id, now=None):
+    now = now or datetime.now()
+    ts = now.timestamp()
+    with get_conn() as conn:
+        e = _refresh(conn, exam_id, ts)
+        if e["status"] == "in_progress":
+            _finalize(conn, e, ts)
+    return detail(exam_id, now)
+
+
+# ---------- endpoints ----------
+class AnswerBody(BaseModel):
+    position: int
+    choice: Optional[str] = None
+
+
+@router.get("/exams/today")
+def api_today():
+    return today_exam()
+
+
+@router.get("/exams/history")
+def api_history():
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM exams ORDER BY exam_date DESC LIMIT 60").fetchall()
+        return {"level": round(get_p(conn), 4), "exams": [_summary(r) for r in rows]}
+
+
+@router.get("/exams/{exam_id}")
+def api_detail(exam_id: int):
+    return detail(exam_id)
+
+
+@router.post("/exams/{exam_id}/start")
+def api_start(exam_id: int):
+    return start_exam(exam_id)
+
+
+@router.put("/exams/{exam_id}/answer")
+def api_answer(exam_id: int, body: AnswerBody):
+    return answer(exam_id, body.position, body.choice)
+
+
+@router.post("/exams/{exam_id}/submit")
+def api_submit(exam_id: int):
+    return submit(exam_id)
