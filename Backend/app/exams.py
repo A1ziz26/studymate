@@ -7,12 +7,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .db import get_conn
-from .exam_schedule import SPECS, exam_type, start_window
+from .exam_schedule import ANCHOR, SPECS, exam_type, start_window
 from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
                           pick_monthly, update_level)
 import json
 
-MIN_BANK_FOR_SUNDAY = 10
+MIN_POOL = {"biweekly": 100, "monthly": 200}      # a pool must have MORE than this
+POOL_RANGE = {"biweekly": (14, 30), "monthly": (0, 60)}   # question age in days
 GRACE_SEC = 5
 router = APIRouter()
 
@@ -76,7 +77,9 @@ def _refresh(conn, exam_id, ts):
         conn.execute("UPDATE exams SET status = 'missed' WHERE id = ?", (exam_id,))
     return conn.execute("SELECT * FROM exams WHERE id = ?", (exam_id,)).fetchone()
 
-
+def pool_size(qs, typ):
+    lo, hi = POOL_RANGE[typ]
+    return sum(lo <= q["age"] <= hi for q in qs)
 # ---------- logic (take `now` so tests can fake the clock) ----------
 def today_exam(now: Optional[datetime] = None):
     now = now or datetime.now()
@@ -92,7 +95,14 @@ def today_exam(now: Optional[datetime] = None):
             return {"status": "empty"}
 
         typ = exam_type(d)
-        if typ != "daily" and len(bank) < MIN_BANK_FOR_SUNDAY:
+        qs = [{"id": r["id"], "difficulty": r["difficulty"],
+               "age": age_days(r["created_at"], d)} for r in bank]
+
+        typ = exam_type(d)
+        if typ == "monthly" and pool_size(qs, "monthly") <= MIN_POOL["monthly"]:
+            # on a date that is also a bi-weekly date, try that one next
+            typ = "biweekly" if (d - ANCHOR).days % 14 == 0 else "daily"
+        if typ == "biweekly" and pool_size(qs, "biweekly") <= MIN_POOL["biweekly"]:
             typ = "daily"
         opens, last = start_window(d, typ)
         spec = SPECS[typ]
@@ -113,8 +123,6 @@ def today_exam(now: Optional[datetime] = None):
             return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
                                          (cur.lastrowid,)).fetchone())
 
-        qs = [{"id": r["id"], "difficulty": r["difficulty"],
-               "age": age_days(r["created_at"], d)} for r in bank]
         if typ == "daily":
             picked = pick_daily(qs, get_p(conn), random, n)
         elif typ == "biweekly":
