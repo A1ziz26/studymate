@@ -22,6 +22,8 @@ export default function App() {
   const [bgSeconds, setBgSeconds] = usePersistedState("bgSeconds", 30);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [theme, setTheme] = usePersistedState("theme", "midnight");
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
   async function refreshBooks(selectId) {
     try {
@@ -104,7 +106,7 @@ export default function App() {
           <Route path="/profile" element={
             <ProfilePage rating={rating} bgs={bgs} setBgs={setBgs}
                          bgSeconds={bgSeconds} setBgSeconds={setBgSeconds}
-                         docs={docs} onOpen={openFromHistory} onDelete={removeDoc} />} />
+                         docs={docs} onOpen={openFromHistory} onDelete={removeDoc} theme={theme} setTheme={setTheme} />} />
           <Route path="/questions/beta" element={<QuestionsBetaPage />} />
         </Routes>
       </div>

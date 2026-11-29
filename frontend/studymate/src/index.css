@@ -210,3 +210,88 @@ label.inline input { width: auto; }
             background: rgba(96, 165, 250, .2); pointer-events: none; }
 .q-figure { max-width: 100%; max-height: 340px; background: #fff;
             border-radius: 6px; margin: 8px 0; display: block; }
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0c12; --bg-input: #0d1018; --surface: #11151f; --surface-2: #1a2030;
+  --border: #252c3d; --text: #e8eaf0; --muted: #8b93a7; --muted-strong: #b4bacb;
+  --accent: #5b7cfa; --accent-ink: #ffffff; --accent-soft: #26335f; --accent-text: #9db4ff;
+  --ok-bg: #052e16; --ok: #4ade80; --warn-bg: #3b2a05; --warn: #fbbf24;
+  --bad-bg: #3b0a0a; --bad: #f87171;
+}
+:root[data-theme="emerald"] {
+  --bg: #0d1110; --bg-input: #101614; --surface: #151b19; --surface-2: #1e2724;
+  --border: #2a3531; --text: #e6ece9; --muted: #8a9a94; --muted-strong: #b2c0ba;
+  --accent: #34b58a; --accent-ink: #06130e; --accent-soft: #1d4a3c; --accent-text: #6fd8b3;
+}
+:root[data-theme="gold"] {
+  --bg: #14100d; --bg-input: #18130f; --surface: #1d1814; --surface-2: #2a231d;
+  --border: #3a3028; --text: #efe6da; --muted: #a1917f; --muted-strong: #c9b9a6;
+  --accent: #d4a24c; --accent-ink: #1a1208; --accent-soft: #4a3a1c; --accent-text: #e8c27a;
+}
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #f6f3ee; --bg-input: #ffffff; --surface: #ffffff; --surface-2: #ece7df;
+  --border: #ded8cd; --text: #1f2328; --muted: #6b6f76; --muted-strong: #444a52;
+  --accent: #0f766e; --accent-ink: #ffffff; --accent-soft: #cfe8e4; --accent-text: #0f766e;
+  --ok-bg: #dcf3e4; --ok: #166534; --warn-bg: #fdf0d2; --warn: #92600a;
+  --bad-bg: #fbe0e0; --bad: #b42318;
+}
+
+@media screen {
+  body { background: var(--bg); color: var(--text); }
+  .card { background: var(--surface); border-color: var(--border); }
+  .relax .card { background: color-mix(in srgb, var(--surface) 72%, transparent);
+                 border-color: color-mix(in srgb, var(--text) 14%, transparent); }
+  input, select, textarea { background: var(--bg-input); border-color: var(--border); color: var(--text); }
+  .relax input, .relax select, .relax textarea { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+
+  button { background: var(--accent); color: var(--accent-ink); }
+  button.ghost { background: transparent; border-color: var(--border); color: var(--muted-strong); }
+  button.link { background: none; color: var(--text); }
+  button.link:hover { color: var(--accent-text); }
+  .hint { color: var(--muted); }
+  label { color: var(--muted); }
+  .error { color: var(--bad); }
+  .warn { color: var(--warn); }
+
+  .nav a { color: var(--muted); }
+  .nav a:hover { color: var(--text); }
+  .nav a.active { background: var(--surface-2); color: var(--text); }
+  .mode-switch { border-color: var(--border); }
+  .mode-switch button { background: transparent; color: var(--muted); }
+  .mode-switch button.on { background: var(--accent); color: var(--accent-ink); }
+  .mode-tag.focus { background: var(--accent-soft); color: var(--accent-text); }
+
+  .history-item, .range, .q-item, .draft { border-color: var(--border); }
+  .passage { border-left-color: var(--accent); }
+  .passage p, .q-item p, .rev-opts { color: var(--muted-strong); }
+  .page-view summary { color: var(--accent-text); }
+
+  .opt-row .opt, .opt-edit .opt, .opt-list .opt, .navgrid button {
+    background: transparent; border-color: var(--border); color: var(--muted-strong); }
+  .opt-row .opt.on, .opt-list .opt.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .navgrid button.answered { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--text); }
+  .navgrid button.current { outline-color: var(--accent); }
+
+  .bar { background: var(--surface-2); }
+  .bar div, .spark div { background: var(--accent); }
+  .crop-box { border-color: var(--accent); }
+  .clock.over { color: var(--bad); }
+
+  .badge.found, .rev-opts li.right { background: var(--ok-bg); color: var(--ok); }
+  .badge.weak { background: var(--warn-bg); color: var(--warn); }
+  .rev-opts li.wrong { background: var(--bad-bg); color: var(--bad); }
+
+  .lc-grid { stroke: var(--border); }
+  .lc-text { fill: var(--muted); }
+  .lc-line { stroke: var(--accent); }
+  .lc-dot { fill: var(--accent); }
+}
+
+.theme-grid { display: grid; gap: 8px; }
+.theme-chip { margin: 0; display: flex; align-items: center; gap: 10px; text-align: left;
+              background: transparent; border: 1px solid var(--border); color: var(--text); }
+.theme-chip.on { border-color: var(--accent); }
+.swatch { display: flex; gap: 3px; padding: 4px; border-radius: 6px; border: 1px solid var(--border); }
+.swatch i { width: 14px; height: 14px; border-radius: 3px; display: block; }
