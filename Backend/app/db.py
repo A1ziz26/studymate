@@ -108,3 +108,6 @@ def init_db():
             conn.execute("ALTER TABLE questions ADD COLUMN figure_name TEXT")
         if "mode" not in cols:
             conn.execute("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'focus'")
+        ecols = [r["name"] for r in conn.execute("PRAGMA table_info(exam_questions)")]
+        if "shuffle" not in ecols:
+            conn.execute("ALTER TABLE exam_questions ADD COLUMN shuffle TEXT")

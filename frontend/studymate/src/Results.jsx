@@ -66,14 +66,6 @@ export default function Results({ data }) {
                     ? `Page ${s.from_page}`
                     : `Pages ${s.from_page}-${s.to_page}`}
                 </div>
-                {s.figures && s.figures.length > 0 && (
-                  <div className="figures">
-                    {s.figures.map((u) => (
-                      <img key={u} src={`${APPI}${u}`} loading="lazy"
-                          alt="Figure from the textbook" />
-                    ))}
-                  </div>
-                )}
                 {s.pages && (
                   <details className="page-view no-print" open>
                     <summary>View page{s.pages.length > 1 ? "s" : ""} as printed</summary>

@@ -9,7 +9,7 @@ export default defineConfig({
     host: '0.0.0.0',
 
     allowedHosts: [
-      // 'ash-camera-continuously-americas.trycloudflare.com'
+      'pst-listening-latinas-learners.trycloudflare.com'
     ],
 
     proxy: {

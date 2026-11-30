@@ -13,9 +13,9 @@ from .llm import generate_study_notes
 from .retrieval import retrieve
 from .ocr import image_to_text
 import json
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from .figures import FIG_DIR, page_figures, page_image
+from .figures import page_jpeg
 from .study import router as study_router, create_session
 
 from typing import Literal
@@ -43,7 +43,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.mount("/figures", StaticFiles(directory=FIG_DIR), name="figures")
 app.mount("/bg", StaticFiles(directory=BG_DIR), name="bg")
 app.include_router(bg_router)
 app.include_router(study_router)
@@ -141,18 +140,16 @@ def page_preview(book_id: int, printed_page: int):
     pdf_page = printed_page + book["page_offset"]
     if not 1 <= pdf_page <= book["page_count"]:
         raise HTTPException(404, "Page not found")
-    return FileResponse(page_image(book, pdf_page), media_type="image/png")
+    return Response(content=page_jpeg(book, pdf_page), media_type="image/jpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 def attach_figures(book, results):
-    """Add the figures and page-preview links for every returned section."""
+    """Add a page-preview link for every page in each returned section."""
     for r in results:
         for s in r["sections"]:
-            s["figures"], s["pages"] = [], []
-            for printed in range(s["from_page"], s["to_page"] + 1):
-                s["figures"] += page_figures(book, printed + book["page_offset"])
-                s["pages"].append({"page": printed,
-                                   "url": f"/pages/{book['id']}/{printed}"})
+            s["pages"] = [{"page": p, "url": f"/pages/{book['id']}/{p}"}
+                          for p in range(s["from_page"], s["to_page"] + 1)]
 
 
 @app.post("/generate")

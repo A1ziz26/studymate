@@ -11,6 +11,7 @@ from .exam_schedule import ANCHOR, SPECS, exam_type, start_window
 from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
                           pick_monthly, update_level)
 import json
+import re
 
 MIN_POOL = {"biweekly": 100, "monthly": 200}      # a pool must have MORE than this
 POOL_RANGE = {"biweekly": (14, 30), "monthly": (0, 60)}   # question age in days
@@ -19,6 +20,43 @@ router = APIRouter()
 
 
 # ---------- helpers ----------
+FIXED = re.compile(r"\b(all|none)\s+of\s+(the\s+)?(above|these|following)\b", re.I)
+
+
+def make_order(options_json):
+    """Random display order of the original letters, or None if it should not be shuffled."""
+    if not options_json:
+        return None
+    opts = json.loads(options_json)
+    if any(FIXED.search(t) for t in opts.values()):
+        return None
+    order = sorted(opts)
+    random.shuffle(order)
+    return order
+
+
+def to_original(chosen, shuffle_json):
+    """Convert the letter the student clicked back to the stored option letter."""
+    if not chosen:
+        return None
+    if not shuffle_json:
+        return chosen
+    order = json.loads(shuffle_json)
+    i = ord(chosen) - 65
+    return order[i] if 0 <= i < len(order) else None
+
+
+def shown(r):
+    """(options as displayed, correct letter as displayed) for one exam question."""
+    if not r["options"]:
+        return None, r["correct"]
+    opts = json.loads(r["options"])
+    if not r["shuffle"]:
+        return opts, r["correct"]
+    order = json.loads(r["shuffle"])
+    return ({chr(65 + i): opts[o] for i, o in enumerate(order)},
+            chr(65 + order.index(r["correct"])))
+
 def get_p(conn):
     row = conn.execute("SELECT value FROM settings WHERE key = 'p'").fetchone()
     return float(row["value"]) if row else P_MAX
@@ -37,7 +75,7 @@ def _summary(row):
 
 def _qrows(conn, exam_id):
     return conn.execute(
-        "SELECT eq.position, eq.chosen, eq.age_days, eq.is_correct, "
+        "SELECT eq.position, eq.chosen, eq.age_days, eq.is_correct, ew.shuffle, "
         "q.id AS qid, q.image_name, q.figure_name, q.text, q.options, q.correct "
         "FROM exam_questions eq JOIN questions q ON q.id = eq.question_id "
         "WHERE eq.exam_id = ? ORDER BY eq.position", (exam_id,)).fetchall()
@@ -47,7 +85,7 @@ def _finalize(conn, exam, finished_ts):
     rows = _qrows(conn, exam["id"])
     answers, score = [], 0
     for r in rows:
-        ok = r["chosen"] == r["correct"]          # unanswered counts as wrong
+        ok = to_original(r["chosen"], r["shuffle"]) == r["correct"]   # unanswered counts as wrong         # unanswered counts as wrong
         score += ok
         conn.execute("UPDATE exam_questions SET is_correct = ? "
                      "WHERE exam_id = ? AND position = ?",
@@ -135,10 +173,17 @@ def today_exam(now: Optional[datetime] = None):
             "opens_at, last_start) VALUES (?, ?, 'ready', ?, ?, ?, ?)",
             (d.isoformat(), typ, len(picked), duration,
              opens.timestamp(), last.timestamp()))
+        
+        opt_rows = {r["id"]: r["options"]
+                    for r in conn.execute("SELECT id, options FROM questions")}
+        rows = []
+        for i, q in enumerate(picked):
+            order = make_order(opt_rows.get(q["id"]))
+            rows.append((cur.lastrowid, i + 1, q["id"], q["age"],
+                         json.dumps(order) if order else None))
         conn.executemany(
-            "INSERT INTO exam_questions (exam_id, position, question_id, age_days) "
-            "VALUES (?, ?, ?, ?)",
-            [(cur.lastrowid, i + 1, q["id"], q["age"]) for i, q in enumerate(picked)])
+            "INSERT INTO exam_questions (exam_id, position, question_id, age_days, shuffle) "
+            "VALUES (?, ?, ?, ?, ?)", rows)
         return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
                                      (cur.lastrowid,)).fetchone())
 
@@ -168,13 +213,14 @@ def detail(exam_id, now=None):
         if e["status"] in ("in_progress", "submitted"):
             done = e["status"] == "submitted"
             for r in _qrows(conn, exam_id):
+                opts, correct = shown(r)
                 item = {"position": r["position"], "chosen": r["chosen"],
                         "image_url": f"/qimg/{r['image_name']}" if r["image_name"] else None,
-                        "options": json.loads(r["options"]) if r["options"] else None,
                         "figure_url": f"/qimg/{r['figure_name']}" if r["figure_name"] else None,
-                        "text": r["text"] if not r["image_name"] else ""}
+                        "text": r["text"] if not r["image_name"] else "",
+                        "options": opts}
                 if done:                                   # never reveal answers mid-exam
-                    item["correct"] = r["correct"]
+                    item["correct"] = correct
                     item["is_correct"] = bool(r["is_correct"])
                 out["questions"].append(item)
     return out

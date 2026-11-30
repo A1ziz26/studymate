@@ -41,7 +41,7 @@ export default function ExamReview({ exam, title, onBack }) {
             </div>
             {q.image_url && <img src={`${APPI}${q.image_url}`} alt="" loading="lazy" />}
             {q.text && <p>{q.text}</p>}
-            {q.figure_url && <img className="q-figure" src={`${API}${q.figure_url}`} alt="Figure" />}
+            {q.figure_url && <img className="q-figure" src={`${APPI}${q.figure_url}`} alt="Figure" />}
             {q.options && (
               <ul className="rev-opts">
                 {Object.entries(q.options).map(([o, t]) => (

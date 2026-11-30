@@ -83,7 +83,7 @@ export default function ExamRunner({ exam, title, onFinished }) {
           <div className="hint">Question {idx + 1} of {questions.length}</div>
           {q.image_url && <img src={`${APPI}${q.image_url}`} alt={`Question ${idx + 1}`} />}
           {q.text && <p>{q.text}</p>}
-          {q.figure_url && <img className="q-figure" src={`${API}${q.figure_url}`} alt="Figure" />}
+          {q.figure_url && <img className="q-figure" src={`${APPI}${q.figure_url}`} alt="Figure" />}
           {q.options ? (
             <div className="opt-list">
               {Object.entries(q.options).map(([o, t]) => (

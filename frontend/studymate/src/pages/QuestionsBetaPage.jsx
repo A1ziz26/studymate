@@ -20,6 +20,7 @@ export default function QuestionsBetaPage() {
   const [reader, setReader] = useState("vision");
   const [lastFile, setLastFile] = useState(null);
   const [figure, setFigure] = useState(null);
+  const [search, setSearch] = useState("");
 
   const load = () => listQuestionsBeta().then(setItems).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -74,6 +75,12 @@ export default function QuestionsBetaPage() {
     load();
   }
 
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const shownItems = items.filter((q) => {
+    const hay = (q.text + " " + Object.values(q.options || {}).join(" ")).toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+
   return (
     <div className="q-grid">
       <form className="card q-form" onSubmit={submit} onPaste={onPaste}>
@@ -127,10 +134,18 @@ export default function QuestionsBetaPage() {
       <div className="q-right">
         <BulkDrafts onSaved={load} />
         <div className="card q-list">
-            <h2>Beta questions ({items.length})</h2>
+            <div className="results-head">
+              <h2>
+                Beta questions ({words.length ? `${shownItems.length} of ${items.length}` : items.length})
+              </h2>
+              <input className="q-search" placeholder="Search questions and options..."
+                    value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
             <div className="q-items">
-            {items.length === 0 && <p className="hint">Nothing here yet.</p>}
-            {items.map((q) => (
+            {shownItems.length === 0 && (
+              <p className="hint">{items.length ? "No questions match your search." : "Nothing here yet."}</p>
+            )}
+            {shownItems.map((q) => (
                 <div className="q-item" key={q.id}>
                 <p>{q.text}</p>
                 {q.figure_url && <img className="q-figure" src={`${APPI}${q.figure_url}`} alt="Figure" />}
