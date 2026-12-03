@@ -1,6 +1,5 @@
 import RatingCard from "../RatingCard";
 import BackgroundManager from "../BackgroundManager";
-import History from "../History";
 import LevelChart from "../LevelChart";
 import ThemePicker from "../ThemePicker";
 
@@ -12,7 +11,6 @@ export default function ProfilePage({ rating, bgs, setBgs, bgSeconds, setBgSecon
       <LevelChart/>
       <BackgroundManager images={bgs} onChange={setBgs}
                          seconds={bgSeconds} setSeconds={setBgSeconds} />
-      <History docs={docs} onOpen={onOpen} onDelete={onDelete} />
       <ThemePicker theme={theme} setTheme={setTheme} />
     </div>
   );

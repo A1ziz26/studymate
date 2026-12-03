@@ -137,3 +137,6 @@ export const generateWide = (payload) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }).then(handle);
+
+export const getDocumentsPage = (page, size = 10) =>
+  fetch(`${API}/documents/page?page=${page}&size=${size}`).then(handle);

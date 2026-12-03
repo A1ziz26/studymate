@@ -10,6 +10,7 @@ import ExamsPage from "./pages/ExamsPage";
 import ProfilePage from "./pages/ProfilePage";
 import QuestionsBetaPage from "./pages/QuestionsBetaPage";
 import StudyWiderPage from "./pages/StudyWiderPage";
+import HistoryPage from "./pages/HistoryPage";
 
 export default function App() {
   const navigate = useNavigate();
@@ -120,11 +121,12 @@ export default function App() {
           <h1>Studymate</h1>
           <nav className="nav">
             <NavLink to="/" end>Study</NavLink>
+            <NavLink to="/wider">Study +Ultra</NavLink>
             <NavLink to="/questions" end>Questions</NavLink>
             <NavLink to="/questions/beta">Questions (beta)</NavLink>
             <NavLink to="/exams">Exams</NavLink>
             <NavLink to="/profile">Profile</NavLink>
-            <NavLink to="/wider">Study +Ultra</NavLink>
+            <NavLink to="/history">History</NavLink>
           </nav>
           <div className="mode-switch">
             <button type="button" className={mode === "focus" ? "on" : ""}
@@ -162,6 +164,8 @@ export default function App() {
                             generating={generating} genError={genError}
                             onGenerate={(p) => runGenerate(p, generateWide)}
                             onRated={refreshRating} />} />
+          <Route path="/history" element={
+            <HistoryPage onOpen={openFromHistory} onDelete={removeDoc} />} />
         </Routes>
       </div>
     </>

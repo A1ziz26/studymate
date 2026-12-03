@@ -122,7 +122,7 @@ def list_documents():
     return [dict(r) for r in rows]
 
 
-@app.get("/documents/{doc_id}")
+@app.get("/documents/{doc_id:int}")
 def get_document(doc_id: int):
     with get_conn() as conn:
         row = conn.execute("SELECT payload FROM documents WHERE id = ?",
@@ -132,7 +132,7 @@ def get_document(doc_id: int):
     return {"id": doc_id, **json.loads(row["payload"])}
 
 
-@app.delete("/documents/{doc_id}")
+@app.delete("/documents/{doc_id:int}")
 def delete_document(doc_id: int):
     with get_conn() as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
@@ -293,4 +293,18 @@ def generate_wide(req: WideRequest):
         return _generate_wide_impl(req)
     finally:
         _gen["busy"] = False
+
+@app.get("/documents/page")
+def documents_page(page: int = 1, size: int = 10):
+    size = max(1, min(size, 50))
+    page = max(1, page)
+    with get_conn() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        rows = conn.execute(
+            "SELECT d.id, d.title, d.created_at, b.title AS book_title "
+            "FROM documents d JOIN books b ON b.id = d.book_id "
+            "ORDER BY d.id DESC LIMIT ? OFFSET ?",
+            (size, (page - 1) * size)).fetchall()
+    return {"items": [dict(r) for r in rows], "total": total, "page": page,
+            "size": size, "pages": max(1, -(-total // size))}
 
