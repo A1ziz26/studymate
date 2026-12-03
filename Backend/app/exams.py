@@ -75,7 +75,7 @@ def _summary(row):
 
 def _qrows(conn, exam_id):
     return conn.execute(
-        "SELECT eq.position, eq.chosen, eq.age_days, eq.is_correct, ew.shuffle, "
+        "SELECT eq.position, eq.chosen, eq.age_days, eq.is_correct, eq.shuffle, "
         "q.id AS qid, q.image_name, q.figure_name, q.text, q.options, q.correct "
         "FROM exam_questions eq JOIN questions q ON q.id = eq.question_id "
         "WHERE eq.exam_id = ? ORDER BY eq.position", (exam_id,)).fetchall()

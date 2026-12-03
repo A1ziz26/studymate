@@ -5,7 +5,7 @@ import Results from "../Results";
 import { usePersistedState } from "../usePersistedState";
 
 export default function StudyPage({ books, bookId, setBookId, mode, result,
-                                    onResult, onRated, refreshBooks }) {
+                                     onRated, refreshBooks, generating, genError, onGenerate, onBookDeleted }) {
   const [showForm, setShowForm] = usePersistedState("showLeft", true);
   return (
     <>
@@ -17,9 +17,9 @@ export default function StudyPage({ books, bookId, setBookId, mode, result,
       </div>
       <div className={`grid study-grid ${showForm ? "" : "no-left"}`}>
         <div className={`col ${showForm ? "" : "col-hidden"}`}>
-          <AddBook onAdded={(id) => refreshBooks(id)} />
+          <AddBook books={books} onAdded={(id) => refreshBooks(id)} onDeleted={onBookDeleted} />
           <GenerateForm books={books} bookId={bookId} setBookId={setBookId}
-                        mode={mode} onResult={onResult} />
+                        mode={mode} generating={generating} genError={genError} onGenerate={onGenerate} />
         </div>
         <div className="col col-middle">
           {result && <StudyTimer docId={result.id} mode={mode} onRated={onRated} />}

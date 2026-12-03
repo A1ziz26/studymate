@@ -9,7 +9,7 @@ export default defineConfig({
     host: '0.0.0.0',
 
     allowedHosts: [
-      'pst-listening-latinas-learners.trycloudflare.com'
+      'staying-rendering-relations-been.trycloudflare.com'
     ],
 
     proxy: {

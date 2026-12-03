@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { generate, extractText } from "./api";
+import { extractText } from "./api";
 import { usePersistedState } from "./usePersistedState";
 
-export default function GenerateForm({ books, bookId, setBookId, mode, onResult }) {
+export default function GenerateForm({ books, bookId, setBookId, mode, generating, genError, onGenerate }) {
   const [explanation, setExplanation] = usePersistedState("draft.explanation", "");
   const [ranges, setRanges] = usePersistedState("draft.ranges", [{ from: "", to: "" }]);
-  const [busy, setBusy] = useState(false);
+  // const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
 
@@ -49,21 +49,12 @@ export default function GenerateForm({ books, bookId, setBookId, mode, onResult 
         return setError(`Range ${r.from_page}-${r.to_page} is backwards`);
     }
 
-    setBusy(true);
-    onResult(null);
-    try {
-      const data = await generate({
-        book_id: Number(bookId),
-        explanation: explanation.trim(),
-        ranges: parsed,
-        mode,
-      });
-      onResult(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+  await onGenerate({
+      book_id: Number(bookId),
+      explanation: explanation.trim(),
+      ranges: parsed,
+      mode,
+    });
   }
 
   return (
@@ -118,12 +109,12 @@ export default function GenerateForm({ books, bookId, setBookId, mode, onResult 
         Clear form
       </button>
 
-      {error && <p className="error">{error}</p>}
-      <button disabled={busy}>{busy ? "Working..." : "Generate study material"}</button>
-      {busy && (
+      {(error || genError) && <p className="error">{error || genError}</p>}
+      <button disabled={generating}>{generating ? "Working..." : "Generate study material"}</button>
+      {generating && (
         <p className="hint">
           This can take a few minutes. New pages are embedded once, then Qwen writes the
-          notes on your CPU.
+          notes on your CPU. You don't need to click again.
         </p>
       )}
     </form>

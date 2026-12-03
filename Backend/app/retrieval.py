@@ -1,4 +1,4 @@
-from .ingest import printed_to_pdf_range
+from .ingest import printed_to_pdf_range, pdf_to_printed
 from .vectorstore import ensure_indexed, search, get_collection, rerank
 
 FOUND_THRESHOLD = 0.5  # provisional, we tune it from real examples
@@ -49,8 +49,8 @@ def _expand(book, start, end, hits, window):
             parts.append(" ".join(words))
             prev = c
         sections.append({
-            "from_page": chunks[run[0]]["page"] - book["page_offset"],
-            "to_page": chunks[run[-1]]["page"] - book["page_offset"],
+            "from_page": pdf_to_printed(book, chunks[run[0]]["page"]),
+            "to_page": pdf_to_printed(book, chunks[run[-1]]["page"]),
             "text": " ".join(parts),
         })
     return sections

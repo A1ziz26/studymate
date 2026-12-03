@@ -1,12 +1,19 @@
 import { useState } from "react";
-import { uploadBook } from "./api";
+import { uploadBook, deleteBook } from "./api";
 
-export default function AddBook({ onAdded }) {
+export default function AddBook({ books = [], onAdded, onDeleted }) {
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState("");
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  async function remove(b) {
+    if (!confirm(`Delete "${b.title}"?\n\nThis also deletes its PDF copy, its saved page map, and every study document made from it.`)) return;
+    setError("");
+    try { await deleteBook(b.id); onDeleted(b.id); }
+    catch (err) { setError(err.message); }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -43,6 +50,17 @@ export default function AddBook({ onAdded }) {
       </p>
       {error && <p className="error">{error}</p>}
       <button disabled={busy}>{busy ? "Uploading..." : "Add textbook"}</button>
+      {books.length > 0 && (
+        <>
+          <label>Your textbooks</label>
+          {books.map((b) => (
+            <div className="history-item" key={b.id}>
+              <span>{b.title}</span>
+              <button type="button" className="ghost" onClick={() => remove(b)}>Delete</button>
+            </div>
+          ))}
+        </>
+      )}
     </form>
   );
 }

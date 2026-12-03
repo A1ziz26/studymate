@@ -98,6 +98,13 @@ def init_db():
             payload TEXT,
             error TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS page_map (
+            book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+            pdf_page INTEGER NOT NULL,
+            printed INTEGER NOT NULL,
+            PRIMARY KEY (book_id, pdf_page)
         );  
         """)
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)")]

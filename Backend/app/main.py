@@ -1,4 +1,6 @@
 import shutil
+import time
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .db import get_conn, init_db
-from .ingest import get_book, register_book
+from .ingest import get_book, register_book, printed_to_pdf
 from .llm import generate_study_notes
 from .retrieval import retrieve
 from .ocr import image_to_text
@@ -24,6 +26,8 @@ from .questions import router as questions_router, Q_DIR
 from .exams import router as exams_router
 from .questions_beta import router as beta_router
 from .drafts_beta import router as drafts_router, start_worker
+from .vectorstore import get_collection
+from .pagemap import detect, save_map
 
 PDF_DIR = Path(__file__).resolve().parent.parent / "data" / "pdfs"
 
@@ -39,7 +43,8 @@ async def lifespan(app):
 app = FastAPI(title="Studymate", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
+                   "http://localhost:3000", "http://127.0.0.1:3000"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -92,6 +97,20 @@ def save_document(book, explanation, notes, ranges):
             (book["id"], explanation[:80], json.dumps(payload)))
     return cur.lastrowid, payload
 
+@app.delete("/books/{book_id}")
+def delete_book(book_id: int):
+    try:
+        book = get_book(book_id)
+    except ValueError:
+        raise HTTPException(404, "Book not found")
+    if _gen["busy"]:
+        raise HTTPException(409, "A study document is being generated. Try again when it finishes.")
+    get_collection().delete(where={"book_id": book_id})      # embeddings
+    with get_conn() as conn:                                  # cascades to pages, map, documents
+        conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
+    Path(book["pdf_path"]).unlink(missing_ok=True)            # the PDF copy
+    return {"deleted": book_id}
+
 
 @app.get("/documents")
 def list_documents():
@@ -129,7 +148,12 @@ def upload_book(file: UploadFile = File(...), title: str = Form(...),
     with open(dest, "wb") as f:
         shutil.copyfileobj(file.file, f)
     book_id = register_book(dest, title, page_offset)
-    return {"book_id": book_id, "title": title}
+    mapping, n = detect(str(dest))
+    mapped = len(mapping) >= 0.3 * n          # only trust it if it found numbers on enough pages
+    if mapped:
+        save_map(book_id, mapping)
+    return {"book_id": book_id, "title": title, "page_map": mapped,
+            "numbered_pages": len(mapping), "pages": n}
 
 @app.get("/pages/{book_id}/{printed_page}")
 def page_preview(book_id: int, printed_page: int):
@@ -137,7 +161,9 @@ def page_preview(book_id: int, printed_page: int):
         book = get_book(book_id)
     except ValueError:
         raise HTTPException(404, "Book not found")
-    pdf_page = printed_page + book["page_offset"]
+    pdf_page = printed_to_pdf(book, printed_page)
+    if pdf_page is None:
+        raise HTTPException(404, "Page not found")
     if not 1 <= pdf_page <= book["page_count"]:
         raise HTTPException(404, "Page not found")
     return Response(content=page_jpeg(book, pdf_page), media_type="image/jpeg",
@@ -151,9 +177,27 @@ def attach_figures(book, results):
             s["pages"] = [{"page": p, "url": f"/pages/{book['id']}/{p}"}
                           for p in range(s["from_page"], s["to_page"] + 1)]
 
+_gen = {"busy": False, "since": None}
+_gen_lock = threading.Lock()
+
+
+@app.get("/generate/status")
+def generate_status():
+    return {"busy": _gen["busy"], "since": _gen["since"]}
+
 
 @app.post("/generate")
 def generate(req: GenerateRequest):
+    with _gen_lock:
+        if _gen["busy"]:
+            raise HTTPException(409, "A study document is already being generated. Please wait for it to finish.")
+        _gen["busy"], _gen["since"] = True, time.time()
+    try:
+        return _generate_impl(req)
+    finally:
+        _gen["busy"] = False
+
+def _generate_impl(req: GenerateRequest):
     try:
         book = get_book(req.book_id)
     except ValueError as e:

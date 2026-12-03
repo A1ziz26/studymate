@@ -295,3 +295,6 @@ label.inline input { width: auto; }
 .theme-chip.on { border-color: var(--accent); }
 .swatch { display: flex; gap: 3px; padding: 4px; border-radius: 6px; border: 1px solid var(--border); }
 .swatch i { width: 14px; height: 14px; border-radius: 3px; display: block; }
+
+.gen-banner { background: var(--surface-2, #1a2030); border: 1px solid var(--accent, #5b7cfa);
+              border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: .9rem; }

@@ -126,3 +126,7 @@ export const saveDraft = (id, payload) =>
 }
 export const deleteFigure = (qid) =>
   fetch(`${API}/beta/questions/${qid}/figure`, { method: "DELETE" }).then(handle);
+export const getGenerateStatus = () => fetch(`${API}/generate/status`).then(handle);
+
+export const deleteBook = (id) =>
+  fetch(`${API}/books/${id}`, { method: "DELETE" }).then(handle);

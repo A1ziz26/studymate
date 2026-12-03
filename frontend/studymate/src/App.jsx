@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Routes, Route, NavLink, useNavigate } from "react-router-dom";
 import { listBooks, listDocuments, getDocument, deleteDocument,
-         getRating, listBackgrounds } from "./api";
+         getRating, listBackgrounds, generate, getGenerateStatus } from "./api";
 import { usePersistedState } from "./usePersistedState";
 import Background from "./Background";
 import StudyPage from "./pages/StudyPage";
@@ -23,7 +23,40 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [theme, setTheme] = usePersistedState("theme", "midnight");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState("");
+  const ownRun = useRef(false);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+
+    async function runGenerate(payload) {
+    ownRun.current = true;
+    setGenerating(true);
+    setGenError("");
+    setResult(null);
+    try { handleResult(await generate(payload)); }
+    catch (e) { setGenError(e.message); }
+    finally { ownRun.current = false; setGenerating(false); }
+  }
+
+  // recovers after a reload: ask the server if a generation is still running
+  useEffect(() => {
+    getGenerateStatus().then((s) => { if (s.busy) setGenerating(true); }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!generating || ownRun.current) return;
+    const t = setInterval(async () => {
+      try {
+        const s = await getGenerateStatus();
+        if (s.busy) return;
+        setGenerating(false);
+        const list = await listDocuments();
+        setDocs(list);
+        if (list[0] && list[0].id !== lastDoc) openDoc(list[0].id);
+      } catch {}
+    }, 3000);
+    return () => clearInterval(t);
+  }, [generating]);
 
   async function refreshBooks(selectId) {
     try {
@@ -55,6 +88,14 @@ export default function App() {
     await deleteDocument(id);
     if (result && result.id === id) { setResult(null); setLastDoc(null); }
     refreshDocs();
+  }
+
+  async function bookDeleted(id) {
+    if (String(bookId) === String(id)) setBookId("");
+    await refreshBooks();
+    const list = await listDocuments();
+    setDocs(list);
+    if (result && !list.some((d) => d.id === result.id)) { setResult(null); setLastDoc(null); }
   }
 
   function handleResult(data) {
@@ -93,14 +134,20 @@ export default function App() {
             {mode === "focus" ? "Timer counts toward your rating" : "Timer only, rating unchanged"}
           </span>
         </div>
+        {generating && (
+          <div className="gen-banner no-print">
+            Generating study material. This can take a few minutes. You can switch pages
+            and it will keep running.
+          </div>
+        )}
 
         {error && <p className="error">{error}</p>}
 
         <Routes>
           <Route path="/" element={
             <StudyPage books={books} bookId={bookId} setBookId={setBookId}
-                       mode={mode} result={result} onResult={handleResult}
-                       onRated={refreshRating} refreshBooks={refreshBooks} />} />
+                       mode={mode} result={result}
+                       onRated={refreshRating} refreshBooks={refreshBooks} generating={generating} genError={genError} onGenerate={runGenerate} onBookDeleted={bookDeleted}/>} />
           <Route path="/questions" element={<QuestionsPage />} />
           <Route path="/exams" element={<ExamsPage />} />
           <Route path="/profile" element={
