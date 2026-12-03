@@ -7,7 +7,7 @@ function buildMarkdown(data) {
   if (data.explanation) lines.push(`**Explanation:** ${data.explanation}`, "");
   lines.push("## Notes", "", data.notes, "", "## Textbook passages", "");
   for (const r of data.ranges) {
-    lines.push(`### Pages ${r.from_page}-${r.to_page} (${r.status}, score ${r.score})`, "");
+    lines.push(`### ${r.book_title ? r.book_title + " · " : ""}Pages ${r.from_page}-${r.to_page} (${r.status}, score ${r.score})`, "");
     if (r.sections.length === 0) lines.push("_No passages._", "");
     for (const s of r.sections) {
       const label = s.from_page === s.to_page
@@ -52,7 +52,7 @@ export default function Results({ data }) {
         {data.ranges.map((r, i) => (
           <details key={i} className="range" open={r.status === "Found"}>
             <summary>
-              Pages {r.from_page}-{r.to_page}
+              {r.book_title ? `${r.book_title} · ` : ""}Pages {r.from_page}-{r.to_page}
               <span className={r.status === "Found" ? "badge found" : "badge weak"}>
                 {r.status}
               </span>

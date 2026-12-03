@@ -24,8 +24,10 @@ def _expand(book, start, end, hits, window):
     pos = {(c["page"], c["idx"]): i for i, c in enumerate(chunks)}
 
     keep = set()
+    best = {}
     for h in hits:
         i = pos[(h["page"], h["idx"])]
+        best[i] = h.get("score", 0)
         keep.update(range(max(0, i - window), min(len(chunks), i + window + 1)))
 
     # group consecutive chunk positions into runs
@@ -52,6 +54,7 @@ def _expand(book, start, end, hits, window):
             "from_page": pdf_to_printed(book, chunks[run[0]]["page"]),
             "to_page": pdf_to_printed(book, chunks[run[-1]]["page"]),
             "text": " ".join(parts),
+            "score": round(max([s for i, s in best.items() if run[0] <= i <= run[-1]] or [0]), 3),
         })
     return sections
 
@@ -63,6 +66,25 @@ def retrieve(book, printed_from, printed_to, query, top_k=3, window=1):
     cands = rerank(query, cands)
     hits = cands[:top_k]
     top = hits[0]["score"] if hits else -99.0
+    return {
+        "range": (printed_from, printed_to),
+        "status": "Found" if top >= FOUND_THRESHOLD else "Weak match",
+        "top_score": round(top, 3),
+        "sections": _expand(book, start, end, hits, window) if hits else [],
+    }
+
+WIDE_CANDIDATES = 60
+WIDE_MAX_HITS = 15
+WIDE_HIT_MIN = 0.5
+
+
+def retrieve_wide(book, printed_from, printed_to, query, window=1):
+    """Every passage in the range that the reranker scores as valid."""
+    start, end = printed_to_pdf_range(book, printed_from, printed_to)
+    ensure_indexed(book, start, end)
+    cands = rerank(query, search(book, start, end, query, n=WIDE_CANDIDATES, use_prefix=False))
+    hits = [h for h in cands if h["score"] >= WIDE_HIT_MIN][:WIDE_MAX_HITS]
+    top = cands[0]["score"] if cands else -99.0
     return {
         "range": (printed_from, printed_to),
         "status": "Found" if top >= FOUND_THRESHOLD else "Weak match",

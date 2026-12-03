@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field
 
 from .db import get_conn, init_db
 from .ingest import get_book, register_book, printed_to_pdf
-from .llm import generate_study_notes
-from .retrieval import retrieve
+from .llm import generate_study_notes, generate_wide_notes
+from .retrieval import retrieve, retrieve_wide
 from .ocr import image_to_text
 import json
 from fastapi.responses import FileResponse, Response
@@ -230,4 +230,67 @@ def _generate_impl(req: GenerateRequest):
     if found:
         create_session(doc_id, notes, req.mode)
     return {"id": doc_id, **payload}
+
+class BookPick(BaseModel):
+    book_id: int
+    ranges: list[PageRange] = Field(min_length=1, max_length=10)
+
+
+class WideRequest(BaseModel):
+    explanation: str = Field(min_length=10)
+    picks: list[BookPick] = Field(min_length=1, max_length=6)
+    mode: Literal["focus", "relax"] = "focus"
+
+
+def _generate_wide_impl(req: WideRequest):
+    results, titles, first = [], [], None
+    for pick in req.picks:
+        try:
+            book = get_book(pick.book_id)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+        first = first or book
+        titles.append(book["title"])
+        book_results = []
+        for r in pick.ranges:
+            if r.from_page > r.to_page:
+                raise HTTPException(400, f"Range {r.from_page}-{r.to_page} is backwards")
+            try:
+                res = retrieve_wide(book, r.from_page, r.to_page, req.explanation)
+            except ValueError as e:
+                raise HTTPException(400, f"{book['title']}: {e}")
+            res["book_title"] = book["title"]
+            book_results.append(res)
+        attach_figures(book, book_results)
+        results += book_results
+
+    found = [r for r in results if r["status"] == "Found" and r["sections"]]
+    if found:
+        notes = generate_wide_notes(req.explanation, found)
+    else:
+        notes = ("No relevant passages were found in the selected pages. "
+                 "Check the page ranges or rephrase the explanation.")
+
+    ranges = [
+        {"book_title": r["book_title"], "from_page": r["range"][0], "to_page": r["range"][1],
+         "status": r["status"], "score": r["top_score"], "sections": r["sections"]}
+        for r in results
+    ]
+    holder = {**first, "title": " + ".join(dict.fromkeys(titles))}
+    doc_id, payload = save_document(holder, req.explanation, notes, ranges)
+    if found:
+        create_session(doc_id, notes, req.mode)
+    return {"id": doc_id, **payload}
+
+
+@app.post("/generate/wide")
+def generate_wide(req: WideRequest):
+    with _gen_lock:
+        if _gen["busy"]:
+            raise HTTPException(409, "A study document is already being generated. Please wait for it to finish.")
+        _gen["busy"], _gen["since"] = True, time.time()
+    try:
+        return _generate_wide_impl(req)
+    finally:
+        _gen["busy"] = False
 

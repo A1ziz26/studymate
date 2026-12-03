@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { Routes, Route, NavLink, useNavigate } from "react-router-dom";
 import { listBooks, listDocuments, getDocument, deleteDocument,
-         getRating, listBackgrounds, generate, getGenerateStatus } from "./api";
+         getRating, listBackgrounds, generate, generateWide, getGenerateStatus } from "./api";
 import { usePersistedState } from "./usePersistedState";
 import Background from "./Background";
 import StudyPage from "./pages/StudyPage";
@@ -9,6 +9,7 @@ import QuestionsPage from "./pages/QuestionsPage";
 import ExamsPage from "./pages/ExamsPage";
 import ProfilePage from "./pages/ProfilePage";
 import QuestionsBetaPage from "./pages/QuestionsBetaPage";
+import StudyWiderPage from "./pages/StudyWiderPage";
 
 export default function App() {
   const navigate = useNavigate();
@@ -28,12 +29,12 @@ export default function App() {
   const ownRun = useRef(false);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
-    async function runGenerate(payload) {
+  async function runGenerate(payload, fn = generate) {
     ownRun.current = true;
     setGenerating(true);
     setGenError("");
     setResult(null);
-    try { handleResult(await generate(payload)); }
+    try { handleResult(await fn(payload)); }
     catch (e) { setGenError(e.message); }
     finally { ownRun.current = false; setGenerating(false); }
   }
@@ -123,6 +124,7 @@ export default function App() {
             <NavLink to="/questions/beta">Questions (beta)</NavLink>
             <NavLink to="/exams">Exams</NavLink>
             <NavLink to="/profile">Profile</NavLink>
+            <NavLink to="/wider">Study +Ultra</NavLink>
           </nav>
           <div className="mode-switch">
             <button type="button" className={mode === "focus" ? "on" : ""}
@@ -155,6 +157,11 @@ export default function App() {
                          bgSeconds={bgSeconds} setBgSeconds={setBgSeconds}
                          docs={docs} onOpen={openFromHistory} onDelete={removeDoc} theme={theme} setTheme={setTheme} />} />
           <Route path="/questions/beta" element={<QuestionsBetaPage />} />
+          <Route path="/wider" element={
+            <StudyWiderPage books={books} mode={mode} result={result}
+                            generating={generating} genError={genError}
+                            onGenerate={(p) => runGenerate(p, generateWide)}
+                            onRated={refreshRating} />} />
         </Routes>
       </div>
     </>

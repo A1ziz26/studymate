@@ -130,3 +130,10 @@ export const getGenerateStatus = () => fetch(`${API}/generate/status`).then(hand
 
 export const deleteBook = (id) =>
   fetch(`${API}/books/${id}`, { method: "DELETE" }).then(handle);
+
+export const generateWide = (payload) =>
+  fetch(`${API}/generate/wide`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then(handle);
