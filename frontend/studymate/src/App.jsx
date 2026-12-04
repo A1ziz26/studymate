@@ -137,6 +137,28 @@ export default function App() {
           <span className="hint">
             {mode === "focus" ? "Timer counts toward your rating" : "Timer only, rating unchanged"}
           </span>
+          <span className="hint no-print">
+            {mode === "focus" ? "Timer counts toward your rating" : "Timer only, rating unchanged"}
+          </span>
+          <select className="theme-select no-print" value={theme}
+                  onChange={(e) => setTheme(e.target.value)} aria-label="Theme">
+            <optgroup label="Dark">
+              <option value="midnight">Midnight</option>
+              <option value="emerald">Graphite & Emerald</option>
+              <option value="gold">Espresso & Gold</option>
+              <option value="nord">Nord</option>
+              <option value="burgundy">Burgundy</option>
+            </optgroup>
+            <optgroup label="Dynamic">
+              <option value="aurora">Aurora</option>
+              <option value="sunset">Sunset</option>
+              <option value="neon">Neon</option>
+            </optgroup>
+            <optgroup label="Light">
+              <option value="paper">Paper</option>
+              <option value="sepia">Sepia</option>
+            </optgroup>
+          </select>
         </div>
         {generating && (
           <div className="gen-banner no-print">

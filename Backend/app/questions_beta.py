@@ -10,6 +10,7 @@ from .qparse import parse_question
 import uuid
 from pathlib import Path
 from .questions import Q_DIR
+from .dedupe import canonical, fingerprint, find_duplicate
 
 router = APIRouter(prefix="/beta/questions")
 LETTERS = ("A", "B", "C", "D", "E")
@@ -20,6 +21,7 @@ class NewQuestion(BaseModel):
     options: Dict[str, str]
     correct: str
     difficulty: int
+    force: bool = False
 
 
 def _row(r):
@@ -67,11 +69,17 @@ def add_beta(q: NewQuestion):
         raise HTTPException(400, "Add at least two options")
     if correct not in opts:
         raise HTTPException(400, "The correct option has no text")
+    canon = canonical(q.text, opts)
+    fp = fingerprint(canon)
     with get_conn() as conn:
+        if not q.force:
+            dup = find_duplicate(conn, fp, canon)
+            if dup:
+                raise HTTPException(409, detail=dup)
         cur = conn.execute(
-            "INSERT INTO questions (image_name, text, options, correct, difficulty) "
-            "VALUES (NULL, ?, ?, ?, ?)",
-            (q.text.strip(), json.dumps(opts), correct, q.difficulty))
+            "INSERT INTO questions (image_name, text, options, correct, difficulty, "
+            "fingerprint, norm) VALUES (NULL, ?, ?, ?, ?, ?, ?)",
+            (q.text.strip(), json.dumps(opts), correct, q.difficulty, fp, canon))
         row = conn.execute("SELECT * FROM questions WHERE id = ?",
                            (cur.lastrowid,)).fetchone()
     return _row(row)

@@ -1,5 +1,5 @@
 import random
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 
 P_MAX, P_MIN = 0.70, 0.10
 P_DROP = 0.01                      # after a perfect daily exam
@@ -14,10 +14,11 @@ ADJ = {"easy": ["medium", "hard"], "medium": ["easy", "hard"], "hard": ["medium"
 # how the "older than 7 days" part is spread over age ranges (age in days)
 OLD_BUCKETS = [(7, 14, 0.40), (15, 30, 0.30), (31, 60, 0.20), (61, 10**6, 0.10)]
 
+IST = timezone(timedelta(hours=5, minutes=30))
 
 def age_days(created_at_utc: str, today: date) -> int:
     dt = datetime.strptime(created_at_utc, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-    return (today - dt.astimezone().date()).days
+    return (today - dt.astimezone(IST).date()).days
 
 
 def _stratum(q):
@@ -115,11 +116,11 @@ def pick_window(qs, lo, hi, n, rng=random):
 
 
 def pick_biweekly(qs, rng=random, n=150):
-    return pick_window(qs, 14, 30, n, rng)
+    return pick_window(qs, 0, float("inf"), n, rng)
 
 
-def pick_monthly(qs, rng=random, n=180):
-    return pick_window(qs, 0, 60, n, rng)
+def pick_monthly(qs, rng=random, n=200):
+    return pick_window(qs, 0, float("inf"), n, rng)
 
 
 def update_level(p, answers):

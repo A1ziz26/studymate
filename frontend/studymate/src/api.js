@@ -2,13 +2,16 @@ const API = "/api";
 export const APPI = "/api";
 async function handle(res) {
   if (res.ok) return res.json();
-  let msg = `Request failed (${res.status})`;
+  let msg = `Request failed (${res.status})`, dup = null;
   try {
     const data = await res.json();
     if (typeof data.detail === "string") msg = data.detail;
     else if (Array.isArray(data.detail)) msg = data.detail.map((d) => d.msg).join("; ");
+    else if (data.detail && data.detail.message) { msg = data.detail.message; dup = data.detail; }
   } catch {}
-  throw new Error(msg);
+  const err = new Error(msg);
+  if (dup) err.duplicate = dup;
+  throw err;
 }
 
 export const listBooks = () => fetch(`${API}/books`).then(handle);
@@ -140,3 +143,5 @@ export const generateWide = (payload) =>
 
 export const getDocumentsPage = (page, size = 10) =>
   fetch(`${API}/documents/page?page=${page}&size=${size}`).then(handle);
+
+export const getUpcomingExams = () => fetch(`${API}/exams/upcoming`).then(handle);

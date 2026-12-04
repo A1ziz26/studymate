@@ -9,7 +9,7 @@ export default defineConfig({
     host: '0.0.0.0',
 
     allowedHosts: [
-      'staying-rendering-relations-been.trycloudflare.com'
+      'dan-skill-functional-wallpapers.trycloudflare.com '
     ],
 
     proxy: {

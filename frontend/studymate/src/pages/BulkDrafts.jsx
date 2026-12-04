@@ -20,7 +20,15 @@ function DraftCard({ draft, onSaved, onGone }) {
     setBusy(true);
     try {
       const filled = Object.fromEntries(Object.entries(opts).filter(([, v]) => v.trim()));
-      const saved = await saveDraft(draft.id, { text: stem, options: filled, correct, difficulty });
+      const payload = { text: stem, options: filled, correct, difficulty };
+      let saved;
+      try {
+        saved = await saveDraft(draft.id, payload);
+      } catch (err) {
+        if (err.duplicate && confirm(`${err.message}\n\n"${err.duplicate.text}"\n\nSave it anyway?`)) {
+          saved = await saveDraft(draft.id, { ...payload, force: true });
+        } else throw err;
+      }
       if (figure) {
         try { await uploadFigure(saved.id, figure); }
         catch (e) { alert("The question was saved, but the figure failed to upload: " + e.message); }

@@ -1,6 +1,6 @@
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -13,8 +13,8 @@ from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
 import json
 import re
 
-MIN_POOL = {"biweekly": 100, "monthly": 200}      # a pool must have MORE than this
-POOL_RANGE = {"biweekly": (14, 30), "monthly": (0, 60)}   # question age in days
+MIN_POOL = {"biweekly": 99, "monthly": 199}      # a pool must have MORE than this
+POOL_RANGE = {"biweekly": (0, float("inf")), "monthly": (0, float("inf"))}   # question age in days
 GRACE_SEC = 5
 router = APIRouter()
 
@@ -251,6 +251,34 @@ def submit(exam_id, now=None):
             _finalize(conn, e, ts)
     return detail(exam_id, now)
 
+def upcoming(now=None):
+    """Next bi-weekly and monthly dates, with the pool size projected to that date."""
+    now = now or datetime.now()
+    today = now.date()
+    with get_conn() as conn:
+        ages = [age_days(r["created_at"], today)
+                for r in conn.execute("SELECT created_at FROM questions")]
+        row = conn.execute("SELECT type FROM exams WHERE exam_date = ?",
+                           (today.isoformat(),)).fetchone()
+    out = []
+    for kind in ("biweekly", "monthly"):
+        for i in range(70):
+            d = today + timedelta(days=i)
+            if exam_type(d) != kind:
+                continue
+            if i == 0 and row and row["type"] != kind:     # today already became a different exam
+                continue
+            lo, hi = POOL_RANGE[kind]
+            out.append({
+                "kind": kind, "date": d.isoformat(), "days_left": i,
+                "count": SPECS[kind]["count"], "minutes": SPECS[kind]["minutes"],
+                "need": MIN_POOL[kind],
+                "pool": sum(lo <= a + i <= hi for a in ages),   # questions age by i days by then
+                "eligible": sum(lo <= a + i <= hi for a in ages) > MIN_POOL[kind],
+            })
+            break
+    return out
+
 
 # ---------- endpoints ----------
 class AnswerBody(BaseModel):
@@ -269,13 +297,18 @@ def api_history():
         rows = conn.execute("SELECT * FROM exams ORDER BY exam_date DESC LIMIT 60").fetchall()
         return {"level": round(get_p(conn), 4), "exams": [_summary(r) for r in rows]}
 
+@router.get("/exams/upcoming")
+def api_upcoming():
+    return upcoming()
 
-@router.get("/exams/{exam_id}")
+
+
+@router.get("/exams/{exam_id:int}")
 def api_detail(exam_id: int):
     return detail(exam_id)
 
 
-@router.post("/exams/{exam_id}/start")
+@router.post("/exams/{exam_id:int}/start")
 def api_start(exam_id: int):
     return start_exam(exam_id)
 

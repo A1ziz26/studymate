@@ -61,7 +61,15 @@ export default function QuestionsBetaPage() {
     setBusy(true);
     try {
       const filled = Object.fromEntries(Object.entries(opts).filter(([, v]) => v.trim()));
-      const saved = await addQuestionBeta({ text: stem, options: filled, correct, difficulty });
+      const payload = { text: stem, options: filled, correct, difficulty };
+      let saved;
+      try {
+        saved = await addQuestionBeta(payload);
+      } catch (err) {
+        if (err.duplicate && confirm(`${err.message}\n\n"${err.duplicate.text}"\n\nSave it anyway?`)) {
+          saved = await addQuestionBeta({ ...payload, force: true });
+        } else throw err;
+      }
       if (figure) await uploadFigure(saved.id, figure);
       reset();
       load();

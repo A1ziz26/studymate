@@ -1,5 +1,7 @@
 import sqlite3
 from pathlib import Path
+import json
+from .dedupe import canonical, fingerprint
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "books.db"
 
@@ -109,6 +111,17 @@ def init_db():
         """)
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)")]
         qcols = [r["name"] for r in conn.execute("PRAGMA table_info(questions)")]
+        for col in ("fingerprint", "norm"):
+            if col not in qcols:
+                conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_q_fp ON questions(fingerprint)")
+
+        todo = conn.execute("SELECT id, text, options FROM questions "
+                            "WHERE options IS NOT NULL AND fingerprint IS NULL").fetchall()
+        for r in todo:                       # backfill the questions already saved
+            canon = canonical(r["text"], json.loads(r["options"]))
+            conn.execute("UPDATE questions SET fingerprint = ?, norm = ? WHERE id = ?",
+                         (fingerprint(canon), canon, r["id"]))
         if "options" not in qcols:
             conn.execute("ALTER TABLE questions ADD COLUMN options TEXT")
         if "figure_name" not in qcols:

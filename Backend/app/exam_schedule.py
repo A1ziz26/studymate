@@ -7,7 +7,7 @@ DAILY_CLOSE = time(22, 0)            # last moment you can START the daily exam
 SPECS = {
     "daily":    {"count": 30,  "minutes": 30},
     "biweekly": {"count": 150, "minutes": 120},
-    "monthly":  {"count": 180, "minutes": 180},
+    "monthly":  {"count": 200, "minutes": 180},
 }
 
 

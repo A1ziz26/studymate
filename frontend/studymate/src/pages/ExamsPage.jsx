@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getTodayExam, getExamHistory, getExam, startExam } from "../api";
+import { getTodayExam, getExamHistory, getExam, startExam, getUpcomingExams } from "../api";
 import ExamRunner from "../ExamRunner";
 import ExamReview from "../ExamReview";
 
@@ -19,6 +19,18 @@ export default function ExamsPage() {
   const [now, setNow] = useState(Date.now() / 1000);
   const [error, setError] = useState("");
   const busy = useRef(false);
+  const [upcoming, setUpcoming] = useState(null);
+  const fired = useRef(new Set());
+
+const countdown = (s) => {
+  s = Math.max(0, Math.round(s));
+  const d = Math.floor(s / 86400);
+  const rest = hms(s % 86400);
+  return d ? `${d}d ${rest}` : rest;
+};
+const dayStart = (iso) => new Date(`${iso}T00:00:00`).getTime() / 1000;
+const pretty = (iso) => new Date(`${iso}T00:00:00`)
+  .toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 
   async function load(resume = false) {
     if (busy.current) return;
@@ -26,6 +38,7 @@ export default function ExamsPage() {
     try {
       const t = await getTodayExam();
       const h = await getExamHistory();
+      setUpcoming(await getUpcomingExams());
       setToday(t);
       setHistory(h);
       setError("");
@@ -45,6 +58,15 @@ export default function ExamsPage() {
   useEffect(() => {
     if (today && today.status === "not_open" && now >= today.opens_at) load();
   }, [now, today]);
+  useEffect(() => {
+    (upcoming || []).forEach((u) => {
+      const key = u.kind + u.date;
+      if (now >= dayStart(u.date) && !fired.current.has(key)) {
+        fired.current.add(key);
+        load();
+      }
+    });
+  }, [now, upcoming]);
 
   async function open(id) {
     setError("");
@@ -131,6 +153,34 @@ export default function ExamsPage() {
             Recent-question share in daily exams: {(history.level * 100).toFixed(1)}%
           </p>
         )}
+      </div>
+      
+      <div className="card">
+        <h2>Upcoming exams</h2>
+        {!upcoming && <p className="hint">Loading...</p>}
+        {upcoming && upcoming.map((u) => {
+          const left = dayStart(u.date) - now;
+          const pct = Math.min(100, Math.round((100 * u.pool) / (u.need + 1)));
+          return (
+            <div className="up-item" key={u.kind}>
+              <div className="results-head">
+                <b>{NAMES[u.kind]}</b>
+                <span className={u.eligible ? "badge found" : "badge weak"}>
+                  {u.eligible ? "Enough questions" : "Not enough yet"}
+                </span>
+              </div>
+              <div className="hint">
+                {pretty(u.date)} · up to {u.count} questions · {u.minutes} min
+              </div>
+              <div className="big-stat">{left > 0 ? countdown(left) : "Today"}</div>
+              <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+              <p className="hint">
+                {u.pool} of more than {u.need} questions in its pool, counted as of that
+                date from your current bank.
+              </p>
+            </div>
+          );
+        })}
       </div>
 
       <div className="card">
