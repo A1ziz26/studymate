@@ -360,3 +360,16 @@ label.inline input { width: auto; }
 .up-item { border-top: 1px solid var(--border, #222); padding: 12px 0; }
 .up-item:first-of-type { border-top: 0; }
 .up-item .big-stat { font-size: 1.5rem; margin: 6px 0; font-variant-numeric: tabular-nums; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.chip { margin: 0; padding: 3px 10px; font-size: .78rem; border-radius: 999px;
+        background: transparent; border: 1px solid var(--border, #333);
+        color: var(--muted-strong, #bbb); }
+.chip.on { background: var(--accent-soft, #26335f); border-color: var(--accent, #5b7cfa);
+           color: var(--accent-text, #9db4ff); }
+.chip small { opacity: .7; margin-left: 5px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 4px; }
+.filters input { margin: 0; }
+.tagline { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tagline span { font-size: .72rem; padding: 1px 8px; border-radius: 999px;
+                background: var(--surface-2, #1a2030); color: var(--muted-strong, #b4bacb); }

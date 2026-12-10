@@ -9,7 +9,7 @@ export default defineConfig({
     host: '0.0.0.0',
 
     allowedHosts: [
-      'dan-skill-functional-wallpapers.trycloudflare.com '
+      'rooms-physical-democracy-contribution.trycloudflare.com'
     ],
 
     proxy: {

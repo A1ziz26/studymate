@@ -1,34 +1,119 @@
 import { useEffect, useState } from "react";
-import BulkDrafts from "./BulkDrafts";
-import { APPI, listQuestionsBeta, addQuestionBeta, parseQuestionBeta, deleteQuestion, uploadFigure } from "../api";
+import { APPI, listQuestionsBeta, addQuestionBeta, parseQuestionBeta, deleteQuestion,
+         uploadFigure, getBetaTags, getBetaTopics, editQuestionBeta } from "../api";
 import FigureCropper from "./FigureCropper";
+import BulkDrafts from "./BulkDrafts";
+import TagTopicFields from "./TagTopicFields";
+
 const LETTERS = ["A", "B", "C", "D", "E"];
 const EMPTY = { A: "", B: "", C: "", D: "", E: "" };
+const NONE = "__none__";
+
+function QuestionItem({ q, allTags, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [topic, setTopic] = useState("");
+  const [tags, setTags] = useState([]);
+  const [error, setError] = useState("");
+
+  function startEdit() {
+    setTopic(q.topic || ""); setTags(q.tags || []); setError(""); setEditing(true);
+  }
+  async function save() {
+    setError("");
+    try { await editQuestionBeta(q.id, { topic, tags }); setEditing(false); onChanged(); }
+    catch (e) { setError(e.message); }
+  }
+  async function remove() {
+    if (!confirm("Delete this question?")) return;
+    await deleteQuestion(q.id);
+    onChanged();
+  }
+
+  return (
+    <div className="q-item">
+      <p>{q.text}</p>
+      {q.figure_url && <img className="q-figure" src={`${APPI}${q.figure_url}`} alt="Figure" />}
+      <ul className="rev-opts">
+        {Object.entries(q.options).map(([o, t]) => (
+          <li key={o} className={o === q.correct ? "right" : ""}>{o}. {t}</li>
+        ))}
+      </ul>
+      {editing ? (
+        <div>
+          <TagTopicFields topic={topic} setTopic={setTopic} tags={tags} setTags={setTags} allTags={allTags} />
+          {error && <p className="error">{error}</p>}
+          <div className="q-meta">
+            <button type="button" onClick={save}>Save</button>
+            <button type="button" className="ghost" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="q-meta">
+            {q.topic ? <span className="badge found">{q.topic}</span>
+                     : <span className="badge weak">No topic</span>}
+            <span className="badge weak">Difficulty {q.difficulty}</span>
+            <span className="hint">{q.created_at}</span>
+            <button type="button" className="ghost" onClick={startEdit}>Edit topic and tags</button>
+            <button type="button" className="ghost" onClick={remove}>Delete</button>
+          </div>
+          {q.tags.length > 0 && (
+            <div className="tagline">{q.tags.map((t) => <span key={t}>#{t}</span>)}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function QuestionsBetaPage() {
-  const [items, setItems] = useState([]);
+  // add form
   const [preview, setPreview] = useState("");
   const [stem, setStem] = useState("");
   const [opts, setOpts] = useState(EMPTY);
   const [correct, setCorrect] = useState("");
   const [difficulty, setDifficulty] = useState(5);
+  const [topic, setTopic] = useState("");
+  const [tags, setTags] = useState([]);
   const [hint, setHint] = useState(null);
   const [warnings, setWarnings] = useState([]);
+  const [figure, setFigure] = useState(null);
+  const [reader, setReader] = useState("vision");
+  const [lastFile, setLastFile] = useState(null);
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [reader, setReader] = useState("vision");
-  const [lastFile, setLastFile] = useState(null);
-  const [figure, setFigure] = useState(null);
-  const [search, setSearch] = useState("");
+  // list
+  const [filters, setFilters] = useState({ q: "", topic: "", tags: [], match: "all" });
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [allTags, setAllTags] = useState([]);
+  const [topics, setTopics] = useState([]);
 
-  const load = () => listQuestionsBeta().then(setItems).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const refreshMeta = () => {
+    getBetaTags().then(setAllTags).catch(() => {});
+    getBetaTopics().then(setTopics).catch(() => {});
+  };
+  const load = () =>
+    listQuestionsBeta({ ...filters, page })
+      .then((d) => { if (page > d.pages) setPage(d.pages); else setData(d); })
+      .catch(() => {});
+  const reloadAll = () => { load(); refreshMeta(); };
 
-  function reset() {
-    setPreview(""); setStem(""); setOpts(EMPTY); setCorrect("");
-    setDifficulty(5); setHint(null); setWarnings([]);
-    setFigure(null)
+  useEffect(refreshMeta, []);
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [filters, page]);
+
+  function setFilter(patch) { setFilters((f) => ({ ...f, ...patch })); setPage(1); }
+  const toggleFilterTag = (t) =>
+    setFilter({ tags: filters.tags.includes(t) ? filters.tags.filter((x) => x !== t) : [...filters.tags, t] });
+  const filtering = filters.q || filters.topic || filters.tags.length > 0;
+
+  function reset() {                       // the topic is kept, so you can add several questions on one topic
+    setPreview(""); setStem(""); setOpts(EMPTY); setCorrect(""); setDifficulty(5);
+    setHint(null); setWarnings([]); setFigure(null); setTags([]);
   }
 
   async function pick(f) {
@@ -43,6 +128,7 @@ export default function QuestionsBetaPage() {
       setStem(r.stem);
       setOpts({ ...EMPTY, ...r.options });
       setCorrect(r.correct || "");
+      setTags(r.tags || []);
       if (r.difficulty) { setDifficulty(r.difficulty); setHint(r.pct_right); }
       setWarnings(r.warnings);
     } catch (e) { setError(e.message); }
@@ -57,11 +143,12 @@ export default function QuestionsBetaPage() {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (!topic.trim()) return setError("Enter a topic");
     if (!correct) return setError("Choose the correct option");
     setBusy(true);
     try {
       const filled = Object.fromEntries(Object.entries(opts).filter(([, v]) => v.trim()));
-      const payload = { text: stem, options: filled, correct, difficulty };
+      const payload = { text: stem, options: filled, correct, difficulty, topic: topic.trim(), tags };
       let saved;
       try {
         saved = await addQuestionBeta(payload);
@@ -72,29 +159,22 @@ export default function QuestionsBetaPage() {
       }
       if (figure) await uploadFigure(saved.id, figure);
       reset();
-      load();
+      setPage(1);
+      reloadAll();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
 
-  async function remove(id) {
-    if (!confirm("Delete this question?")) return;
-    await deleteQuestion(id);
-    load();
-  }
-
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shownItems = items.filter((q) => {
-    const hay = (q.text + " " + Object.values(q.options || {}).join(" ")).toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
-
   return (
     <div className="q-grid">
+      <datalist id="topic-list">
+        {topics.map((t) => <option key={t.topic} value={t.topic} />)}
+      </datalist>
+
       <form className="card q-form" onSubmit={submit} onPaste={onPaste}>
         <h2>Add a question <span className="badge weak">beta</span></h2>
         <p className="hint">
-          Reads the question and options from a screenshot. Always check the text before saving.
+          Reads the question, options and tags from a screenshot. Always check the text before saving.
         </p>
         <label>Reader</label>
         <select value={reader} onChange={(e) => setReader(e.target.value)}>
@@ -126,6 +206,8 @@ export default function QuestionsBetaPage() {
           </div>
         ))}
 
+        <TagTopicFields topic={topic} setTopic={setTopic} tags={tags} setTags={setTags} allTags={allTags} />
+
         <label>Difficulty: {difficulty} / 10</label>
         <input type="range" min="1" max="10" value={difficulty}
                onChange={(e) => setDifficulty(Number(e.target.value))} />
@@ -139,37 +221,69 @@ export default function QuestionsBetaPage() {
           <button type="button" className="ghost" onClick={reset}>Clear</button>
         )}
       </form>
+
       <div className="q-right">
-        <BulkDrafts onSaved={load} />
+        <BulkDrafts onSaved={reloadAll} allTags={allTags} />
+
         <div className="card q-list">
-            <div className="results-head">
-              <h2>
-                Beta questions ({words.length ? `${shownItems.length} of ${items.length}` : items.length})
-              </h2>
-              <input className="q-search" placeholder="Search questions and options..."
-                    value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            <div className="q-items">
-            {shownItems.length === 0 && (
-              <p className="hint">{items.length ? "No questions match your search." : "Nothing here yet."}</p>
-            )}
-            {shownItems.map((q) => (
-                <div className="q-item" key={q.id}>
-                <p>{q.text}</p>
-                {q.figure_url && <img className="q-figure" src={`${APPI}${q.figure_url}`} alt="Figure" />}
-                <ul className="rev-opts">
-                    {Object.entries(q.options).map(([o, t]) => (
-                    <li key={o} className={o === q.correct ? "right" : ""}>{o}. {t}</li>
-                    ))}
-                </ul>
-                <div className="q-meta">
-                    <span className="badge weak">Difficulty {q.difficulty}</span>
-                    <span className="hint">{q.created_at}</span>
-                    <button type="button" className="ghost" onClick={() => remove(q.id)}>Delete</button>
-                </div>
-                </div>
+          <h2>Beta questions ({data ? data.total : 0})</h2>
+
+          <div className="filters">
+            <input placeholder="Search question and options..." value={filters.q}
+                   onChange={(e) => setFilter({ q: e.target.value })} />
+            <input list="topic-list" placeholder="Topic contains..."
+                   value={filters.topic === NONE ? "" : filters.topic}
+                   disabled={filters.topic === NONE}
+                   onChange={(e) => setFilter({ topic: e.target.value })} />
+          </div>
+          <label className="inline">
+            <input type="checkbox" checked={filters.topic === NONE}
+                   onChange={(e) => setFilter({ topic: e.target.checked ? NONE : "" })} />
+            Only questions without a topic
+          </label>
+
+          <div className="chips">
+            {allTags.map(({ tag, count }) => (
+              <button type="button" key={tag}
+                      className={filters.tags.includes(tag) ? "chip on" : "chip"}
+                      onClick={() => toggleFilterTag(tag)}>
+                #{tag}<small>{count}</small>
+              </button>
             ))}
+          </div>
+          <div className="q-meta">
+            {filters.tags.length > 1 && (
+              <select value={filters.match} onChange={(e) => setFilter({ match: e.target.value })}>
+                <option value="all">Has all selected tags</option>
+                <option value="any">Has any selected tag</option>
+              </select>
+            )}
+            {filtering && (
+              <button type="button" className="ghost"
+                      onClick={() => { setFilters({ q: "", topic: "", tags: [], match: "all" }); setPage(1); }}>
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          <div className="q-items">
+            {data && data.items.length === 0 && (
+              <p className="hint">{filtering ? "No questions match these filters." : "Nothing here yet."}</p>
+            )}
+            {data && data.items.map((q) => (
+              <QuestionItem key={q.id} q={q} allTags={allTags} onChanged={reloadAll} />
+            ))}
+          </div>
+
+          {data && data.pages > 1 && (
+            <div className="pager">
+              <button type="button" className="ghost" disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}>Previous</button>
+              <span className="hint">Page {data.page} of {data.pages}</span>
+              <button type="button" className="ghost" disabled={page >= data.pages}
+                      onClick={() => setPage(page + 1)}>Next</button>
             </div>
+          )}
         </div>
       </div>
     </div>

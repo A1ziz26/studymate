@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from .ocr import get_reader
+from .tags import match_tags
 
 # optional icon junk (the tick or cross), then "A." / "B)" and the option text
 OPTION = re.compile(r"^(?:\S{1,2}\s+)?([A-E])\s*[.)]\s*(.*)$")
@@ -101,6 +102,7 @@ def parse_question(data: bytes) -> dict:
         elif not COUNTER.match(t):
             stem.append(t)
 
+    tags = match_tags(re.findall(r"#\s*\w+", " ".join(l["text"] for l in lines)))
     opts = {k: PERCENT_TAG.sub("", v).strip() for k, v in opts.items()}
     stem_text = re.sub(r"^\d+\s*[.)]\s*", "", " ".join(stem).strip())
 

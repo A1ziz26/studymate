@@ -9,6 +9,7 @@ from PIL import Image, ImageOps
 
 from .ocr import get_reader
 from .qparse import _fit, _score
+from .tags import match_tags
 
 VISION_MODEL = "qwen3.5:4b"      # or "qwen2.5vl:3b", or "qwen3.5:4b" if it has vision
 
@@ -19,7 +20,8 @@ Read it carefully and return ONLY JSON with these keys:
 - "options": an object whose keys are the letters shown (A, B, C, D, E) and whose values are the option text, without any [percentage] tags. Include EVERY option that is visible.
 - "marked_correct": the letter that has a green tick or green text, or null if none is marked
 - "pct_right": the number from a line like "55% of the people got this right", or null
-Copy the medical terms exactly as written. Do not add anything that is not in the image."""
+Copy the medical terms exactly as written. Do not add anything that is not in the image.
+- "tags": a list of the hashtags shown near the bottom of the screenshot, each written like "#Eponyms". Return [] if there are none. Ignore long random-looking ids."""
 
 
 def _upright(img):
@@ -28,6 +30,14 @@ def _upright(img):
     angle = max((0, 90, 180, 270),
                 key=lambda a: _score(reader.readtext(np.array(small.rotate(a, expand=True)))))
     return img.rotate(angle, expand=True), angle
+
+def _tags_from_strip(img):
+    """Fallback: read the bottom strip of the screenshot with OCR and keep #hashtags."""
+    w, h = img.size
+    strip = img.crop((0, int(h * 0.7), w, h))
+    strip = strip.resize((strip.width * 2, strip.height * 2))
+    texts = [t for _, t, _ in get_reader().readtext(np.array(strip))]
+    return match_tags(re.findall(r"#\s*\w+", " ".join(texts)))
 
 
 def parse_question_vision(data: bytes) -> dict:
@@ -66,6 +76,16 @@ def parse_question_vision(data: bytes) -> dict:
     except (TypeError, ValueError):
         pct = None
 
+    raw_tags = out.get("tags") or []
+    if isinstance(raw_tags, str):
+        raw_tags = re.findall(r"#?\w+", raw_tags)
+    tags = match_tags(raw_tags)
+    if not tags:
+        try:
+            tags = _tags_from_strip(img)
+        except Exception:
+            tags = []
+
     warnings = []
     if len(opts) < 2:
         warnings.append("The model found fewer than two options. Fill them in by hand.")
@@ -83,4 +103,5 @@ def parse_question_vision(data: bytes) -> dict:
         "rotation": angle,
         "warnings": warnings,
         "preview": "data:image/jpeg;base64," + base64.b64encode(prev.getvalue()).decode(),
+        "tags": tags,
     }

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { uploadDrafts, listDrafts, deleteDraft, retryDraft, saveDraft, uploadFigure } from "../api";
 import FigureCropper from "./FigureCropper";
+import TagTopicFields from "./TagTopicFields";
 
 const LETTERS = ["A", "B", "C", "D", "E"];
 
-function DraftCard({ draft, onSaved, onGone }) {
+function DraftCard({ draft, allTags, batchTopic, onSaved, onGone }) {
   const p = draft.payload;
   const [stem, setStem] = useState(p.stem || "");
   const [opts, setOpts] = useState({ A: "", B: "", C: "", D: "", E: "", ...p.options });
@@ -13,14 +14,18 @@ function DraftCard({ draft, onSaved, onGone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [figure, setFigure] = useState(null);
+  const [topic, setTopic] = useState("");
+  const [tags, setTags] = useState(p.tags || []);
 
   async function save() {
     setError("");
     if (!correct) return setError("Choose the correct option");
+    const finalTopic = topic.trim() || batchTopic.trim();
+    if (!finalTopic) return setError("Enter a topic, or set one for the whole batch");
     setBusy(true);
     try {
       const filled = Object.fromEntries(Object.entries(opts).filter(([, v]) => v.trim()));
-      const payload = { text: stem, options: filled, correct, difficulty };
+      const payload = { text: stem, options: filled, correct, difficulty, topic: finalTopic, tags };
       let saved;
       try {
         saved = await saveDraft(draft.id, payload);
@@ -61,6 +66,8 @@ function DraftCard({ draft, onSaved, onGone }) {
                  onChange={(e) => setOpts({ ...opts, [o]: e.target.value })} />
         </div>
       ))}
+      <TagTopicFields topic={topic} setTopic={setTopic} tags={tags} setTags={setTags}
+                allTags={allTags} placeholder={batchTopic || "Topic"} />
       <label>Difficulty: {difficulty} / 10</label>
       <input type="range" min="1" max="10" value={difficulty}
              onChange={(e) => setDifficulty(Number(e.target.value))} />
@@ -73,7 +80,8 @@ function DraftCard({ draft, onSaved, onGone }) {
   );
 }
 
-export default function BulkDrafts({ onSaved }) {
+export default function BulkDrafts({ onSaved, allTags = [] }) {
+  const [batchTopic, setBatchTopic] = useState("");
   const [drafts, setDrafts] = useState([]);
   const [reader, setReader] = useState("vision");
   const [uploading, setUploading] = useState(false);
@@ -112,6 +120,8 @@ export default function BulkDrafts({ onSaved }) {
         <option value="vision">Vision model (slower, more accurate)</option>
         <option value="ocr">OCR (fast)</option>
       </select>
+      <label>Topic for this batch (used when a draft has none of its own)</label>
+      <input list="topic-list" value={batchTopic} onChange={(e) => setBatchTopic(e.target.value)} />
       <input type="file" accept="image/*" multiple disabled={uploading}
              onChange={(e) => { add([...e.target.files]); e.target.value = ""; }} />
       {error && <p className="error">{error}</p>}
@@ -123,7 +133,7 @@ export default function BulkDrafts({ onSaved }) {
 
       {drafts.map((d) => {
         if (d.status === "ready") {
-          return <DraftCard key={d.id} draft={d}
+            return <DraftCard key={d.id} draft={d} allTags={allTags} batchTopic={batchTopic}
                             onSaved={() => { refresh(); onSaved(); }} onGone={refresh} />;
         }
         return (

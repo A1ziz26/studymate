@@ -91,7 +91,19 @@ export const answerExam = (id, position, choice) =>
 export const submitExam = (id) =>
   fetch(`${API}/exams/${id}/submit`, { method: "POST" }).then(handle);
 
-export const listQuestionsBeta = () => fetch(`${API}/beta/questions`).then(handle);
+export function listQuestionsBeta({ q = "", topic = "", tags = [], match = "all", page = 1, size = 20 } = {}) {
+  const p = new URLSearchParams({ q, topic, tags: tags.join(","), match, page, size });
+  return fetch(`${API}/beta/questions?${p}`).then(handle);
+}
+export const getBetaTags = () => fetch(`${API}/beta/questions/tags`).then(handle);
+export const getBetaTopics = () => fetch(`${API}/beta/questions/topics`).then(handle);
+export const editQuestionBeta = (id, body) =>
+  fetch(`${API}/beta/questions/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(handle);
+
 export function parseQuestionBeta(file, reader = "ocr") {
   const form = new FormData();
   form.append("file", file);
@@ -122,7 +134,7 @@ export const saveDraft = (id, payload) =>
     body: JSON.stringify(payload),
   }).then(handle);
 
-  export function uploadFigure(qid, blob) {
+export function uploadFigure(qid, blob) {
   const form = new FormData();
   form.append("file", blob, "figure.jpg");
   return fetch(`${API}/beta/questions/${qid}/figure`, { method: "POST", body: form }).then(handle);

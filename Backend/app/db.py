@@ -107,7 +107,14 @@ def init_db():
             pdf_page INTEGER NOT NULL,
             printed INTEGER NOT NULL,
             PRIMARY KEY (book_id, pdf_page)
-        );  
+        );
+
+        CREATE TABLE IF NOT EXISTS question_tags (
+            question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL,
+            PRIMARY KEY (question_id, tag)
+        );
+        CREATE INDEX IF NOT EXISTS idx_qt_tag ON question_tags(tag); 
         """)
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)")]
         qcols = [r["name"] for r in conn.execute("PRAGMA table_info(questions)")]
@@ -115,6 +122,10 @@ def init_db():
             if col not in qcols:
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_q_fp ON questions(fingerprint)")
+        qcols = [r["name"] for r in conn.execute("PRAGMA table_info(questions)")]
+        if "topic" not in qcols:
+            conn.execute("ALTER TABLE questions ADD COLUMN topic TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_q_topic ON questions(topic COLLATE NOCASE)")
 
         todo = conn.execute("SELECT id, text, options FROM questions "
                             "WHERE options IS NOT NULL AND fingerprint IS NULL").fetchall()
