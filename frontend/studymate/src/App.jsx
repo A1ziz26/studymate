@@ -122,7 +122,7 @@ export default function App() {
           <nav className="nav">
             <NavLink to="/" end>Study</NavLink>
             <NavLink to="/wider">Study +Ultra</NavLink>
-            <NavLink to="/questions" end>Questions</NavLink>
+            {/* <NavLink to="/questions" end>Questions</NavLink> */}
             <NavLink to="/questions/beta">Questions (beta)</NavLink>
             <NavLink to="/exams">Exams</NavLink>
             <NavLink to="/profile">Profile</NavLink>
@@ -135,9 +135,6 @@ export default function App() {
                     onClick={() => setMode("relax")}>Relax</button>
           </div>
           <span className="hint">
-            {mode === "focus" ? "Timer counts toward your rating" : "Timer only, rating unchanged"}
-          </span>
-          <span className="hint no-print">
             {mode === "focus" ? "Timer counts toward your rating" : "Timer only, rating unchanged"}
           </span>
           <select className="theme-select no-print" value={theme}
