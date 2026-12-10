@@ -9,7 +9,7 @@ export default defineConfig({
     host: '0.0.0.0',
 
     allowedHosts: [
-      'rooms-physical-democracy-contribution.trycloudflare.com'
+      'jefferson-able-dish-calculation.trycloudflare.com'
     ],
 
     proxy: {

@@ -8,10 +8,14 @@ from pydantic import BaseModel
 
 from .db import get_conn
 from .exam_schedule import ANCHOR, SPECS, exam_type, start_window
-from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
-                          pick_monthly, update_level)
+# from .exam_select import (P_MAX, age_days, pick_biweekly, pick_daily,
+#                           pick_monthly, update_level)
 import json
 import re
+import math
+from datetime import date, datetime, timedelta
+from .exam_daily import (COOLDOWN, EXAM_SIZE, MIN_BANK_DAILY, is_held, next_level, plan_daily)
+from .exam_select import P_MAX, age_days, pick_biweekly, pick_monthly
 
 MIN_POOL = {"biweekly": 99, "monthly": 199}      # a pool must have MORE than this
 POOL_RANGE = {"biweekly": (0, float("inf")), "monthly": (0, float("inf"))}   # question age in days
@@ -80,21 +84,61 @@ def _qrows(conn, exam_id):
         "FROM exam_questions eq JOIN questions q ON q.id = eq.question_id "
         "WHERE eq.exam_id = ? ORDER BY eq.position", (exam_id,)).fetchall()
 
+def _store_questions(conn, exam_id, picked):
+    opt_rows = {r["id"]: r["options"] for r in conn.execute("SELECT id, options FROM questions")}
+    rows = []
+    for i, q in enumerate(picked):
+        order = make_order(opt_rows.get(q["id"]))
+        rows.append((exam_id, i + 1, q["id"], q["age"], json.dumps(order) if order else None))
+    conn.executemany(
+        "INSERT INTO exam_questions (exam_id, position, question_id, age_days, shuffle) "
+        "VALUES (?, ?, ?, ?, ?)", rows)
+
+
+def generate_daily(conn, exam, now):
+    """Pick the 40 questions and apply the exposure updates, once, inside the caller's transaction."""
+    today = now.date()
+    rows = conn.execute("SELECT id, created_at, appearance_count, expected_exposure, last_seq "
+                        "FROM questions").fetchall()
+    if len(rows) < MIN_BANK_DAILY:
+        raise HTTPException(400, f"The daily exam needs at least {MIN_BANK_DAILY} questions "
+                                 f"in the bank. You have {len(rows)}.")
+    n = min(EXAM_SIZE, len(rows))
+    base = conn.execute("SELECT value FROM settings WHERE key = 'seq_base'").fetchone()
+    seq = max(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM exams").fetchone()[0],
+              int(base["value"]) if base else 0) + 1
+    qs = [{"id": r["id"], "age": age_days(r["created_at"], today),
+           "e": r["expected_exposure"], "c": r["appearance_count"], "last_seq": r["last_seq"]}
+          for r in rows]
+    plan = plan_daily(qs, n, get_p(conn), seq)
+    if plan is None:
+        raise HTTPException(400, "Not enough questions to fill the exam. At most 2 questions "
+                                 "added today can be used, so the rest must come from earlier days.")
+    conn.executemany("UPDATE questions SET expected_exposure = expected_exposure + ? WHERE id = ?",
+                     [(c, i) for i, c in plan["credits"].items()])
+    conn.executemany("UPDATE questions SET appearance_count = appearance_count + 1, "
+                     "last_seq = ?, last_appeared_at = ? WHERE id = ?",
+                     [(seq, now.isoformat(timespec="seconds"), q["id"]) for q in plan["picked"]])
+    _store_questions(conn, exam["id"], plan["picked"])
+    conn.execute("UPDATE exams SET seq = ?, count = ?, r_target = ?, r_actual = ?, "
+                 "cooldown_used = ? WHERE id = ?",
+                 (seq, n, plan["r_target"], plan["r_actual"], plan["cooldown_used"], exam["id"]))
+
 
 def _finalize(conn, exam, finished_ts):
     rows = _qrows(conn, exam["id"])
-    answers, score = [], 0
+    score = 0
     for r in rows:
-        ok = to_original(r["chosen"], r["shuffle"]) == r["correct"]   # unanswered counts as wrong         # unanswered counts as wrong
+        ok = to_original(r["chosen"], r["shuffle"]) == r["correct"]   # unanswered counts as wrong
         score += ok
-        conn.execute("UPDATE exam_questions SET is_correct = ? "
-                     "WHERE exam_id = ? AND position = ?",
+        conn.execute("UPDATE exam_questions SET is_correct = ? WHERE exam_id = ? AND position = ?",
                      (int(ok), exam["id"], r["position"]))
-        answers.append((ok, r["age_days"]))
     p_before = get_p(conn)
     p_after = p_before
-    if exam["type"] == "daily" and rows:          # only daily exams change your level
-        p_after = update_level(p_before, answers)
+    if exam["type"] == "daily" and rows:              # only daily exams change your level
+        answered = sum(1 for r in rows if r["chosen"])
+        held = answered == 0 or is_held(exam["r_target"], exam["r_actual"])
+        p_after = next_level(p_before, score, len(rows), held)
         set_p(conn, p_after)
     conn.execute(
         "UPDATE exams SET status = 'submitted', finished_at = ?, score = ?, "
@@ -123,8 +167,7 @@ def today_exam(now: Optional[datetime] = None):
     now = now or datetime.now()
     d, ts = now.date(), now.timestamp()
     with get_conn() as conn:
-        row = conn.execute("SELECT id FROM exams WHERE exam_date = ?",
-                           (d.isoformat(),)).fetchone()
+        row = conn.execute("SELECT id FROM exams WHERE exam_date = ?", (d.isoformat(),)).fetchone()
         if row:
             return _summary(_refresh(conn, row["id"], ts))
 
@@ -132,16 +175,19 @@ def today_exam(now: Optional[datetime] = None):
         if not bank:
             return {"status": "empty"}
 
-        typ = exam_type(d)
         qs = [{"id": r["id"], "difficulty": r["difficulty"],
                "age": age_days(r["created_at"], d)} for r in bank]
 
         typ = exam_type(d)
         if typ == "monthly" and pool_size(qs, "monthly") <= MIN_POOL["monthly"]:
-            # on a date that is also a bi-weekly date, try that one next
             typ = "biweekly" if (d - ANCHOR).days % 14 == 0 else "daily"
         if typ == "biweekly" and pool_size(qs, "biweekly") <= MIN_POOL["biweekly"]:
             typ = "daily"
+
+        if typ == "daily" and len(bank) < MIN_BANK_DAILY:
+            return {"status": "insufficient", "type": "daily",
+                    "have": len(bank), "need": MIN_BANK_DAILY}
+
         opens, last = start_window(d, typ)
         spec = SPECS[typ]
         n = min(spec["count"], len(bank))
@@ -155,35 +201,19 @@ def today_exam(now: Optional[datetime] = None):
         if ts > last.timestamp():                      # window already closed
             cur = conn.execute(
                 "INSERT INTO exams (exam_date, type, status, count, duration_sec, "
-                "opens_at, last_start) VALUES (?, 'missed_placeholder', 'missed', 0, ?, ?, ?)",
-                (d.isoformat(), duration, opens.timestamp(), last.timestamp()))
-            conn.execute("UPDATE exams SET type = ? WHERE id = ?", (typ, cur.lastrowid))
+                "opens_at, last_start) VALUES (?, ?, 'missed', 0, ?, ?, ?)",
+                (d.isoformat(), typ, duration, opens.timestamp(), last.timestamp()))
             return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
                                          (cur.lastrowid,)).fetchone())
-
-        if typ == "daily":
-            picked = pick_daily(qs, get_p(conn), random, n)
-        elif typ == "biweekly":
-            picked = pick_biweekly(qs, random, n)
-        else:
-            picked = pick_monthly(qs, random, n)
 
         cur = conn.execute(
             "INSERT INTO exams (exam_date, type, status, count, duration_sec, "
             "opens_at, last_start) VALUES (?, ?, 'ready', ?, ?, ?, ?)",
-            (d.isoformat(), typ, len(picked), duration,
-             opens.timestamp(), last.timestamp()))
-        
-        opt_rows = {r["id"]: r["options"]
-                    for r in conn.execute("SELECT id, options FROM questions")}
-        rows = []
-        for i, q in enumerate(picked):
-            order = make_order(opt_rows.get(q["id"]))
-            rows.append((cur.lastrowid, i + 1, q["id"], q["age"],
-                         json.dumps(order) if order else None))
-        conn.executemany(
-            "INSERT INTO exam_questions (exam_id, position, question_id, age_days, shuffle) "
-            "VALUES (?, ?, ?, ?, ?)", rows)
+            (d.isoformat(), typ, n, duration, opens.timestamp(), last.timestamp()))
+        if typ != "daily":              # daily questions are picked when you press Start
+            picked = pick_biweekly(qs, random, n) if typ == "biweekly" else pick_monthly(qs, random, n)
+            _store_questions(conn, cur.lastrowid, picked)
+            conn.execute("UPDATE exams SET count = ? WHERE id = ?", (len(picked), cur.lastrowid))
         return _summary(conn.execute("SELECT * FROM exams WHERE id = ?",
                                      (cur.lastrowid,)).fetchone())
 
@@ -199,6 +229,10 @@ def start_exam(exam_id, now=None):
             raise HTTPException(400, "This exam was already started")
         if ts < e["opens_at"]:
             raise HTTPException(400, "This exam has not opened yet")
+        has_q = conn.execute("SELECT COUNT(*) FROM exam_questions WHERE exam_id = ?",
+                             (exam_id,)).fetchone()[0]
+        if e["type"] == "daily" and not has_q:        # a leftover exam from the old system keeps its questions
+            generate_daily(conn, e, now)
         conn.execute("UPDATE exams SET status = 'in_progress', started_at = ? WHERE id = ?",
                      (ts, exam_id))
     return detail(exam_id, now)
@@ -300,6 +334,40 @@ def api_history():
 @router.get("/exams/upcoming")
 def api_upcoming():
     return upcoming()
+
+@router.get("/exams/fairness")
+def api_fairness():
+    today = date.today()
+    with get_conn() as conn:
+        qrows = conn.execute("SELECT appearance_count AS c, expected_exposure AS e "
+                             "FROM questions").fetchall()
+        intake = {r["day"]: r["n"] for r in conn.execute("SELECT day, n FROM intake_log")}
+        recent = conn.execute(
+            "SELECT exam_date, r_target, r_actual, cooldown_used FROM exams "
+            "WHERE type = 'daily' AND seq IS NOT NULL ORDER BY id DESC LIMIT 14").fetchall()
+        level = get_p(conn)
+    debts = [r["e"] - r["c"] for r in qrows]
+    n = len(debts)
+
+    def added(days):
+        return sum(intake.get((today - timedelta(days=i)).isoformat(), 0) for i in range(days))
+
+    a7, a30 = added(7), added(30)
+    return {
+        "questions": n,
+        "never_selected": sum(1 for r in qrows if r["c"] == 0),
+        "rmse": round(math.sqrt(sum(x * x for x in debts) / n), 3) if n else 0,
+        "max_debt": round(max(debts), 2) if debts else 0,
+        "min_debt": round(min(debts), 2) if debts else 0,
+        "debt_sum": round(sum(debts), 6),
+        "added_today": added(1), "added_7d": a7, "added_30d": a30,
+        "avg_7d": round(a7 / 7, 1), "avg_30d": round(a30 / 30, 1),
+        "capacity_pressure": a7 / 7 > EXAM_SIZE,
+        "level": round(level, 4),
+        "held": sum(1 for r in recent if is_held(r["r_target"], r["r_actual"])),
+        "relaxed": sum(1 for r in recent if (r["cooldown_used"] or 0) < COOLDOWN),
+        "recent_exams": len(recent),
+    }
 
 
 

@@ -22,6 +22,12 @@ export default function LevelChart() {
         label: e.exam_date, p: e.p_after, score: e.score, total: e.total }))]
     : [];
 
+  const current = data.level;
+  if (current != null) {
+    if (pts.length === 0) pts.push({ label: "now", p: current });
+    else if (Math.abs(pts[pts.length - 1].p - current) > 1e-6) pts.push({ label: "now", p: current });
+  }
+
   const x = (i) => PAD.l + (pts.length < 2 ? 0 : (i / (pts.length - 1)) * (W - PAD.l - PAD.r));
   const y = (p) => PAD.t + (1 - (p - 0.1) / 0.6) * (H - PAD.t - PAD.b);   // 10% to 70%
   const path = pts.map((q, i) => `${i ? "L" : "M"}${x(i)},${y(q.p)}`).join(" ");

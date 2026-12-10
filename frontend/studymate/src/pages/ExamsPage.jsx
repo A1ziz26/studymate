@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getTodayExam, getExamHistory, getExam, startExam, getUpcomingExams } from "../api";
 import ExamRunner from "../ExamRunner";
 import ExamReview from "../ExamReview";
+import BankHealth from "../BankHealth";
 
 const NAMES = { daily: "Daily exam", biweekly: "Bi-weekly exam", monthly: "Monthly exam" };
 const clock = (ts) =>
@@ -97,7 +98,9 @@ const pretty = (iso) => new Date(`${iso}T00:00:00`)
     card = <p className="hint">Loading...</p>;
   } else if (today.status === "empty") {
     card = <p className="hint">The question bank is empty. Add questions on the Questions page first.</p>;
-  } else {
+  } else if (today.status === "insufficient") {
+    card = <p className="hint">The daily exam needs at least {today.need} questions in the bank. You have {today.have}, so add {today.need - today.have} more.</p>;
+  }  else {
     const info = today.count != null && today.type
       ? `${NAMES[today.type]} · ${today.count} questions · ${Math.round(today.duration_sec / 60)} min`
       : "";
@@ -182,6 +185,7 @@ const pretty = (iso) => new Date(`${iso}T00:00:00`)
           );
         })}
       </div>
+      <div className="card"><BankHealth/></div>
 
       <div className="card">
         <h2>Past exams</h2>

@@ -373,3 +373,6 @@ label.inline input { width: auto; }
 .tagline { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tagline span { font-size: .72rem; padding: 1px 8px; border-radius: 999px;
                 background: var(--surface-2, #1a2030); color: var(--muted-strong, #b4bacb); }
+
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.stat-grid b { display: block; font-size: 1.3rem; }

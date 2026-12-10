@@ -157,3 +157,5 @@ export const getDocumentsPage = (page, size = 10) =>
   fetch(`${API}/documents/page?page=${page}&size=${size}`).then(handle);
 
 export const getUpcomingExams = () => fetch(`${API}/exams/upcoming`).then(handle);
+
+export const getFairness = () => fetch(`${API}/exams/fairness`).then(handle);
