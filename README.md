@@ -8,8 +8,9 @@ Everything runs on your own computer. There are no cloud APIs and no accounts. I
 
 <!-- Add screenshots here, for example: -->
 ![Study page](docs/Studypage1.png)
-![Exam page](docs/Examspage1.png)
+![Exam page](docs/examspage.png)
 ![Question Bank page](docs/Questionbank1.png)
+![QE page](docs/QEpage.png)
 ![Profile Page](docs/Profile.png)
 
 
